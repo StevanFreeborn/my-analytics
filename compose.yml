@@ -15,7 +15,7 @@ services:
       - ADMIN_USERNAME=${ADMIN_USERNAME}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
       - SECRET_KEY=${SECRET_KEY}
-      - GEOIP_DB_PATH=${GEOIP_DB_PATH:-}
+      - GEOIP_DB_PATH=${GEOIP_DB_PATH:-/app/data/dbip-country-lite.mmdb}
     healthcheck:
       test:
         ["CMD", "sh", "-c", "wget -qO- http://localhost:${PORT:-3000}/health > /dev/null 2>&1"]
