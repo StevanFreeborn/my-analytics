@@ -143,7 +143,7 @@ async fn create_api_key(
   render_settings(
     &state,
     Some(raw_token),
-    Some("API key created. Copy it now — it will not be shown again."),
+    Some("API key created. Copy it now, as it will not be shown again."),
   )
   .await
 }

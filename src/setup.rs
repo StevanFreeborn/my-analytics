@@ -56,7 +56,7 @@ pub async fn get_secret_key(config: &Config) -> Key {
     }
     None => {
       warn!(
-        "No SECRET_KEY set. Generating a random cookie key — \
+        "No SECRET_KEY set. Generating a random cookie key; \
           users will be logged out on every restart. \
           Set SECRET_KEY to a long random string to persist sessions."
       );
