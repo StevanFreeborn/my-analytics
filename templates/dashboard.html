@@ -1,14 +1,70 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>My Analytics - Dashboard</title>
-  </head>
-  <body>
-    <h1>Dashboard</h1>
-    <form method="post" action="/logout">
-      <button type="submit">Sign out</button>
-    </form>
-  </body>
-</html>
+{% extends "base.html" %}
+{% block title %}My Analytics — Dashboard{% endblock %}
+{% block head %}
+    <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+{% endblock %}
+{% block body %}
+    <header>
+      <h1>Dashboard</h1>
+      <nav>
+        <a href="/sites">Sites</a>
+        <a href="/settings">Settings</a>
+        <a href="/api/export/csv?site={{ selected_site }}&range={{ range }}">Export CSV</a>
+        <a href="/api/export/json?site={{ selected_site }}&range={{ range }}">Export JSON</a>
+        <form method="post" action="/logout">
+          <button type="submit">Sign out</button>
+        </form>
+      </nav>
+    </header>
+
+    <main>
+      <section>
+        <form method="get" action="/">
+          <label for="site">Site</label>
+          <select id="site" name="site" onchange="this.form.submit()">
+            {% for s in sites %}
+            <option value="{{ s.id }}" {% if s.id == selected_site %}selected{% endif %}>{{ s.domain }}</option>
+            {% endfor %}
+          </select>
+
+          <label for="range">Range</label>
+          <select id="range" name="range" onchange="this.form.submit()">
+            <option value="today" {% if range == "today" %}selected{% endif %}>Today</option>
+            <option value="7d" {% if range == "7d" %}selected{% endif %}>Last 7 days</option>
+            <option value="30d" {% if range == "30d" %}selected{% endif %}>Last 30 days</option>
+            <option value="90d" {% if range == "90d" %}selected{% endif %}>Last 90 days</option>
+            <option value="12m" {% if range == "12m" %}selected{% endif %}>Last 12 months</option>
+            <option value="custom" {% if range == "custom" %}selected{% endif %}>Custom</option>
+          </select>
+
+          {% if range == "custom" %}
+          <input type="date" name="start" value="{{ start }}" />
+          <input type="date" name="end" value="{{ end }}" />
+          <button type="submit">Apply</button>
+          {% endif %}
+        </form>
+
+        {% if filter_path or filter_referrer or filter_country or filter_device or filter_utm_source %}
+        <p>
+          Active filters:
+          {% if filter_path %}<span>Path: {{ filter_path }}</span> {% endif %}
+          {% if filter_referrer %}<span>Referrer: {{ filter_referrer }}</span> {% endif %}
+          {% if filter_country %}<span>Country: {{ filter_country }}</span> {% endif %}
+          {% if filter_device %}<span>Device: {{ filter_device }}</span> {% endif %}
+          {% if filter_utm_source %}<span>UTM: {{ filter_utm_source }}</span> {% endif %}
+          <a href="/?site={{ selected_site }}&range={{ range }}">Clear filters</a>
+        </p>
+        {% endif %}
+      </section>
+
+      <section id="metrics">{% include "partials/metrics.html" %}</section>
+      <section id="chart">{% include "partials/chart.html" %}</section>
+      <section id="pages">{% include "partials/pages.html" %}</section>
+      <section id="referrers">{% include "partials/referrers.html" %}</section>
+      <section id="utm">{% include "partials/utm.html" %}</section>
+      <section id="countries">{% include "partials/countries.html" %}</section>
+      <section id="devices">{% include "partials/devices.html" %}</section>
+      <section id="events">{% include "partials/events.html" %}</section>
+    </main>
+{% endblock %}

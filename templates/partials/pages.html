@@ -1,0 +1,17 @@
+<h2>Top Pages</h2>
+<table>
+  <thead>
+    <tr><th>Path</th><th>Visitors</th><th>Pageviews</th></tr>
+  </thead>
+  <tbody>
+    {% for row in pages %}
+    <tr>
+      <td><a href="/?site={{ selected_site }}&range={{ range }}&path={{ row.label }}">{{ row.label }}</a></td>
+      <td>{{ row.visitors }}</td>
+      <td>{{ row.count }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3">No pageviews yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>

@@ -1,0 +1,36 @@
+<h2>Devices, Browsers &amp; OS</h2>
+<h3>Devices</h3>
+<table>
+  <thead><tr><th>Device</th><th>Visitors</th><th>Pageviews</th></tr></thead>
+  <tbody>
+    {% for row in devices %}
+    <tr><td><a href="/?site={{ selected_site }}&range={{ range }}&device={{ row.label }}">{{ row.label }}</a></td><td>{{ row.visitors }}</td><td>{{ row.count }}</td></tr>
+    {% else %}
+    <tr><td colspan="3">No device data yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h3>Browsers</h3>
+<table>
+  <thead><tr><th>Browser</th><th>Visitors</th><th>Pageviews</th></tr></thead>
+  <tbody>
+    {% for row in browsers %}
+    <tr><td>{{ row.label }}</td><td>{{ row.visitors }}</td><td>{{ row.count }}</td></tr>
+    {% else %}
+    <tr><td colspan="3">No browser data yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<h3>Operating Systems</h3>
+<table>
+  <thead><tr><th>OS</th><th>Visitors</th><th>Pageviews</th></tr></thead>
+  <tbody>
+    {% for row in os_list %}
+    <tr><td>{{ row.label }}</td><td>{{ row.visitors }}</td><td>{{ row.count }}</td></tr>
+    {% else %}
+    <tr><td colspan="3">No OS data yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>

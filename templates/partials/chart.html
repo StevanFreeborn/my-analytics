@@ -1,0 +1,30 @@
+<h2>Visitors &amp; Pageviews Over Time</h2>
+<div>
+  <canvas id="trendChart"></canvas>
+</div>
+<script>
+(function () {
+  if (typeof Chart === 'undefined') return;
+  var tsData = {{ timeseries | tojson }};
+  var labels = tsData.map(function (d) { return d.date; });
+  var visitors = tsData.map(function (d) { return d.visitors; });
+  var pageviews = tsData.map(function (d) { return d.pageviews; });
+  var existing = Chart.getChart('trendChart');
+  if (existing) existing.destroy();
+  var ctx = document.getElementById('trendChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [
+        { label: 'Visitors', data: visitors, tension: 0.3 },
+        { label: 'Pageviews', data: pageviews, tension: 0.3 }
+      ]
+    },
+    options: {
+      responsive: true,
+      scales: { y: { beginAtZero: true } }
+    }
+  });
+})();
+</script>

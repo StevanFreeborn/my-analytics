@@ -1,0 +1,17 @@
+<h2>Countries</h2>
+<table>
+  <thead>
+    <tr><th>Country</th><th>Visitors</th><th>Pageviews</th></tr>
+  </thead>
+  <tbody>
+    {% for row in countries %}
+    <tr>
+      <td><a href="/?site={{ selected_site }}&range={{ range }}&country={{ row.label }}">{{ row.label }}</a></td>
+      <td>{{ row.visitors }}</td>
+      <td>{{ row.count }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3">No country data yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>

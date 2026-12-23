@@ -1,0 +1,16 @@
+<h2>Custom Events</h2>
+<table>
+  <thead>
+    <tr><th>Event</th><th>Count</th></tr>
+  </thead>
+  <tbody>
+    {% for row in events %}
+    <tr>
+      <td>{{ row.event_name }}</td>
+      <td>{{ row.count }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="2">No events yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>

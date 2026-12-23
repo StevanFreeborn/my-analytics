@@ -1,0 +1,17 @@
+<h2>UTM Sources</h2>
+<table>
+  <thead>
+    <tr><th>Source</th><th>Visitors</th><th>Pageviews</th></tr>
+  </thead>
+  <tbody>
+    {% for row in utm %}
+    <tr>
+      <td><a href="/?site={{ selected_site }}&range={{ range }}&utm_source={{ row.label }}">{{ row.label }}</a></td>
+      <td>{{ row.visitors }}</td>
+      <td>{{ row.count }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3">No UTM data yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>

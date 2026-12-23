@@ -1,0 +1,17 @@
+<h2>Top Referrers</h2>
+<table>
+  <thead>
+    <tr><th>Referrer</th><th>Visitors</th><th>Pageviews</th></tr>
+  </thead>
+  <tbody>
+    {% for row in referrers %}
+    <tr>
+      <td><a href="/?site={{ selected_site }}&range={{ range }}&referrer={{ row.label }}">{{ row.label }}</a></td>
+      <td>{{ row.visitors }}</td>
+      <td>{{ row.count }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3">No referrers yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
