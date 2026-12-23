@@ -1,0 +1,79 @@
+pub mod analytics;
+pub mod auth;
+pub mod config;
+pub mod db;
+pub mod error;
+pub mod models;
+pub mod privacy;
+pub mod routes;
+pub mod setup;
+pub mod templates;
+
+use std::sync::Arc;
+
+use axum::{Router, middleware};
+use tower_http::{
+  cors::{Any, CorsLayer},
+  trace::TraceLayer,
+};
+
+use crate::{
+  auth::CookieKey,
+  config::Config,
+  db::Database,
+  privacy::{GeoIpResolver, RateLimiter, VisitorTracker},
+};
+
+pub type AppState = Arc<AppStateInner>;
+
+pub struct AppStateInner {
+  pub db: Database,
+  pub config: Config,
+  pub templates: templates::Templates,
+  pub cookie_key: CookieKey,
+  pub visitor_tracker: VisitorTracker,
+  pub geoip: GeoIpResolver,
+  pub login_limiter: RateLimiter,
+  pub ingest_limiter: RateLimiter,
+}
+
+pub fn build_app(state: AppState) -> Router {
+  let tracking_cors = CorsLayer::new()
+    .allow_origin(Any)
+    .allow_methods(Any)
+    .allow_headers(Any);
+
+  let tracking = Router::new()
+    .merge(routes::script::router())
+    .merge(routes::ingest::router())
+    .layer(tracking_cors);
+
+  let public = Router::new()
+    .merge(routes::health::router())
+    .merge(routes::auth::router())
+    .merge(routes::dashboard::public_router());
+
+  let api = Router::new()
+    .merge(routes::api::router())
+    .route_layer(middleware::from_fn_with_state(
+      state.clone(),
+      auth::require_auth_or_api_key,
+    ));
+
+  let protected = Router::new()
+    .merge(routes::dashboard::router())
+    .merge(routes::sites::router())
+    .merge(routes::settings::router())
+    .route_layer(middleware::from_fn_with_state(
+      state.clone(),
+      auth::require_auth,
+    ));
+
+  Router::new()
+    .merge(tracking)
+    .merge(public)
+    .merge(api)
+    .merge(protected)
+    .layer(TraceLayer::new_for_http())
+    .with_state(state)
+}

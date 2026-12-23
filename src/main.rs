@@ -1,31 +1,18 @@
-mod auth;
-mod config;
-mod db;
-mod error;
-mod routes;
-mod setup;
-mod templates;
+use std::{sync::Arc, time::Duration};
 
-use std::sync::Arc;
-
-use axum::{Router, middleware};
-use tower_http::{
-  cors::{Any, CorsLayer},
-  trace::TraceLayer,
-};
 use tracing::info;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
-use crate::{auth::CookieKey, config::Config, db::Database};
-
-pub type AppState = Arc<AppStateInner>;
-
-pub struct AppStateInner {
-  pub db: Database,
-  pub config: Config,
-  pub templates: templates::Templates,
-  pub cookie_key: CookieKey,
-}
+use my_analytics::{
+  AppState, AppStateInner,
+  analytics::retention::prune_old_data,
+  auth::CookieKey,
+  build_app,
+  config::Config,
+  db::Database,
+  privacy::{GeoIpResolver, RateLimiter, VisitorTracker},
+  setup, templates,
+};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -48,33 +35,35 @@ async fn main() -> anyhow::Result<()> {
   let raw_key = setup::get_secret_key(&config).await;
   let cookie_key = CookieKey(raw_key);
   let templates = templates::Templates::new()?;
+  let visitor_tracker = VisitorTracker::new();
+  let geoip = GeoIpResolver::from_path(config.geoip_db_path.as_deref());
   let state: AppState = Arc::new(AppStateInner {
     db,
     config: config.clone(),
     templates,
     cookie_key,
+    visitor_tracker,
+    geoip,
+    login_limiter: RateLimiter::new(10, Duration::from_secs(60)),
+    ingest_limiter: RateLimiter::new(120, Duration::from_secs(60)),
   });
 
-  let cors = CorsLayer::new()
-    .allow_origin(Any)
-    .allow_methods(Any)
-    .allow_headers(Any);
+  if let Some(days) = config.data_retention_days {
+    let pool = state.db.pool.clone();
+    tokio::spawn(async move {
+      let mut interval = tokio::time::interval(Duration::from_secs(86_400));
+      loop {
+        interval.tick().await;
+        if let Ok(deleted) = prune_old_data(&pool, days).await
+          && deleted > 0
+        {
+          info!("Pruned {} rows older than {} days", deleted, days);
+        }
+      }
+    });
+  }
 
-  let public = Router::new().merge(routes::auth::router());
-
-  let protected = Router::new()
-    .merge(routes::dashboard::router())
-    .route_layer(middleware::from_fn_with_state(
-      state.clone(),
-      auth::require_auth,
-    ));
-
-  let app = Router::new()
-    .merge(public)
-    .merge(protected)
-    .layer(TraceLayer::new_for_http())
-    .layer(cors)
-    .with_state(state);
+  let app = build_app(state);
 
   let bind_addr = format!("{}:{}", config.host, config.port);
   let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
