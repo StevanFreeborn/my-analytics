@@ -175,6 +175,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: dist
+          pattern: my-analytics-*
           merge-multiple: true
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
