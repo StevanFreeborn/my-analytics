@@ -1,8 +1,10 @@
 use std::{
   collections::{HashMap, HashSet},
+  io::Read,
   net::IpAddr,
-  sync::Mutex,
-  time::{Duration, Instant},
+  path::Path,
+  sync::{Mutex, RwLock},
+  time::{Duration, Instant, SystemTime},
 };
 
 use axum::http::HeaderMap;
@@ -66,40 +68,101 @@ impl VisitorTracker {
 }
 
 pub struct GeoIpResolver {
-  reader: Option<maxminddb::Reader<Vec<u8>>>,
+  reader: RwLock<Option<maxminddb::Reader<Vec<u8>>>>,
 }
 
 impl GeoIpResolver {
   pub fn from_path(path: Option<&str>) -> Self {
     let Some(path) = path.filter(|p| !p.trim().is_empty()) else {
-      return Self { reader: None };
+      return Self {
+        reader: RwLock::new(None),
+      };
     };
 
     match maxminddb::Reader::open_readfile(path) {
       Ok(reader) => {
         info!("Loaded GeoIP database from '{}'", path);
         Self {
-          reader: Some(reader),
+          reader: RwLock::new(Some(reader)),
         }
       }
       Err(err) => {
         warn!(
-          "Could not load GeoIP database '{}': {} (country lookup disabled)",
+          "Could not load GeoIP database '{}': {} (country lookup disabled until available)",
           path, err
         );
-        Self { reader: None }
+        Self {
+          reader: RwLock::new(None),
+        }
       }
     }
   }
 
+  pub fn reload_from_path(&self, path: &str) -> anyhow::Result<()> {
+    let reader = maxminddb::Reader::open_readfile(path)?;
+    let mut guard = self.reader.write().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(reader);
+    info!("Reloaded GeoIP database from '{}'", path);
+    Ok(())
+  }
+
   pub fn lookup_country(&self, ip: IpAddr) -> Option<String> {
-    let reader = self.reader.as_ref()?;
+    let guard = self.reader.read().unwrap_or_else(|e| e.into_inner());
+    let reader = guard.as_ref()?;
     let country: maxminddb::geoip2::Country = reader.lookup(ip).ok()?;
     country
       .country
       .and_then(|c| c.iso_code)
       .map(|code| code.to_string())
   }
+}
+
+pub fn dbip_download_url(date: NaiveDate) -> String {
+  format!(
+    "https://download.db-ip.com/free/dbip-country-lite-{}.mmdb.gz",
+    date.format("%Y-%m")
+  )
+}
+
+pub fn should_refresh_geoip(path: &str, max_age_days: u64) -> bool {
+  let Ok(meta) = std::fs::metadata(path) else {
+    return true;
+  };
+  let Ok(modified) = meta.modified() else {
+    return true;
+  };
+  let Ok(age) = SystemTime::now().duration_since(modified) else {
+    return false;
+  };
+  age >= Duration::from_secs(max_age_days * 86_400)
+}
+
+pub async fn update_dbip_database(path: &str, resolver: &GeoIpResolver) -> anyhow::Result<()> {
+  let url = dbip_download_url(Utc::now().date_naive());
+  info!("Downloading DB-IP Country Lite database from {}", url);
+
+  let compressed = reqwest::get(&url)
+    .await?
+    .error_for_status()?
+    .bytes()
+    .await?;
+  let mut decoder = flate2::read::GzDecoder::new(&compressed[..]);
+  let mut decompressed = Vec::new();
+  decoder.read_to_end(&mut decompressed)?;
+
+  let target = Path::new(path);
+  if let Some(parent) = target.parent()
+    && !parent.as_os_str().is_empty()
+  {
+    tokio::fs::create_dir_all(parent).await?;
+  }
+
+  let tmp_path = format!("{path}.tmp");
+  tokio::fs::write(&tmp_path, &decompressed).await?;
+  tokio::fs::rename(&tmp_path, path).await?;
+
+  resolver.reload_from_path(path)?;
+  Ok(())
 }
 
 pub fn extract_client_ip(headers: &HeaderMap) -> Option<IpAddr> {

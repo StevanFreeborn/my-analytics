@@ -35,6 +35,7 @@ pub async fn test_app_with_state() -> (Router, AppState) {
     admin_password: Some("testpass".to_string()),
     secret_key: None,
     geoip_db_path: None,
+    geoip_auto_update: false,
     data_retention_days: None,
   };
 

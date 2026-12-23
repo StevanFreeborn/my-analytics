@@ -9,6 +9,7 @@ pub struct Config {
   pub admin_password: Option<String>,
   pub secret_key: Option<String>,
   pub geoip_db_path: Option<String>,
+  pub geoip_auto_update: bool,
   pub data_retention_days: Option<u32>,
 }
 
@@ -26,6 +27,9 @@ impl Config {
       admin_password: env::var("ADMIN_PASSWORD").ok(),
       secret_key: env::var("SECRET_KEY").ok(),
       geoip_db_path: env::var("GEOIP_DB_PATH").ok(),
+      geoip_auto_update: env::var("GEOIP_AUTO_UPDATE")
+        .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false),
       data_retention_days: env::var("DATA_RETENTION_DAYS")
         .ok()
         .and_then(|v| v.parse().ok()),

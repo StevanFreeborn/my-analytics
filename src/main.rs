@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use tracing::info;
+use tracing::{info, warn};
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 use my_analytics::{
@@ -10,7 +10,9 @@ use my_analytics::{
   build_app,
   config::Config,
   db::Database,
-  privacy::{GeoIpResolver, RateLimiter, VisitorTracker},
+  privacy::{
+    GeoIpResolver, RateLimiter, VisitorTracker, should_refresh_geoip, update_dbip_database,
+  },
   setup, templates,
 };
 
@@ -58,6 +60,26 @@ async fn main() -> anyhow::Result<()> {
           && deleted > 0
         {
           info!("Pruned {} rows older than {} days", deleted, days);
+        }
+      }
+    });
+  }
+
+  if config.geoip_auto_update
+    && let Some(path) = config
+      .geoip_db_path
+      .clone()
+      .filter(|p| !p.trim().is_empty())
+  {
+    let bg_state = state.clone();
+    tokio::spawn(async move {
+      let mut interval = tokio::time::interval(Duration::from_secs(86_400));
+      loop {
+        interval.tick().await;
+        if should_refresh_geoip(&path, 30)
+          && let Err(err) = update_dbip_database(&path, &bg_state.geoip).await
+        {
+          warn!("Failed to auto-update GeoIP database: {}", err);
         }
       }
     });
