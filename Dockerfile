@@ -18,8 +18,6 @@ RUN apk add --no-cache ca-certificates
 WORKDIR /app
 
 COPY --from=builder /build/target/release/my-analytics .
-COPY --from=builder /build/migrations/ ./migrations/
-COPY --from=builder /build/templates/ ./templates/
 
 RUN mkdir -p /app/data
 
