@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the myanalytics.stevanfreeborn.com database
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/stevan/myanalytics.stevanfreeborn.com/backup/my-analytics-backup.sh
