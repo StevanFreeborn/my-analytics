@@ -1,6 +1,6 @@
 services:
   analytics:
-    image: ${DOCKERHUB_USERNAME}/my-analytics:${IMAGE_TAG:-latest}
+    image: ${DOCKERHUB_USERNAME:-stevanfreeborn}/my-analytics:${IMAGE_TAG:-latest}
     container_name: my-analytics
     restart: unless-stopped
     ports:
