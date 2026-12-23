@@ -5,7 +5,8 @@ use argon2::{
 
 use axum::{
   body::Body,
-  extract::Request,
+  extract::{Request, State},
+  http::{StatusCode, header},
   middleware::Next,
   response::{IntoResponse, Redirect, Response},
 };
@@ -61,6 +62,36 @@ pub async fn require_auth(
   }
 
   Redirect::to("/login").into_response()
+}
+
+pub async fn require_auth_or_api_key(
+  State(state): State<AppState>,
+  jar: PrivateCookieJar<CookieKey>,
+  request: Request<Body>,
+  next: Next,
+) -> Response {
+  if jar.get(SESSION_COOKIE).is_some() {
+    return next.run(request).await;
+  }
+
+  if let Some(auth_header) = request
+    .headers()
+    .get(header::AUTHORIZATION)
+    .and_then(|v| v.to_str().ok())
+    && let Some(token) = auth_header.strip_prefix("Bearer ")
+  {
+    let hashed = crate::privacy::hash_api_key(token.trim());
+    let valid: Result<i64, _> =
+      sqlx::query_scalar("SELECT COUNT(*) FROM api_keys WHERE key_hash = ?")
+        .bind(&hashed)
+        .fetch_one(&state.db.pool)
+        .await;
+    if matches!(valid, Ok(count) if count > 0) {
+      return next.run(request).await;
+    }
+  }
+
+  StatusCode::UNAUTHORIZED.into_response()
 }
 
 pub fn make_session_cookie(user_id: &str) -> Cookie<'static> {

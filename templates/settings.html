@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}My Analytics — Settings{% endblock %}
+{% block body %}
+    <header>
+      <h1>Settings</h1>
+      <nav>
+        <a href="/">Dashboard</a>
+        <a href="/sites">Sites</a>
+        <form method="post" action="/logout">
+          <button type="submit">Sign out</button>
+        </form>
+      </nav>
+    </header>
+
+    <main>
+      {% if message %}
+      <p>{{ message }}</p>
+      {% endif %}
+
+      {% if new_token %}
+      <p>New API key: <code>{{ new_token }}</code></p>
+      {% endif %}
+
+      <section>
+        <h2>Change Password</h2>
+        <form method="post" action="/settings/password">
+          <div>
+            <label for="current_password">Current password</label>
+            <input id="current_password" type="password" name="current_password" required />
+          </div>
+          <div>
+            <label for="new_password">New password</label>
+            <input id="new_password" type="password" name="new_password" minlength="8" required />
+          </div>
+          <button type="submit">Update password</button>
+        </form>
+      </section>
+
+      <section>
+        <h2>API Keys</h2>
+        <form method="post" action="/settings/api-keys">
+          <label for="key_name">Key name</label>
+          <input id="key_name" type="text" name="name" placeholder="e.g. CLI script" required />
+          <button type="submit">Create API key</button>
+        </form>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Prefix</th>
+              <th>Created</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for key in api_keys %}
+            <tr>
+              <td>{{ key.name }}</td>
+              <td><code>{{ key.key_prefix }}...</code></td>
+              <td>{{ key.created_at }}</td>
+              <td>
+                <form method="post" action="/settings/api-keys/{{ key.id }}/delete">
+                  <button type="submit">Revoke</button>
+                </form>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4">No API keys yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </section>
+    </main>
+{% endblock %}

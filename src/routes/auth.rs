@@ -2,7 +2,7 @@ use axum::{
   Form, Router,
   body::Body,
   extract::State,
-  http::{Response, StatusCode},
+  http::{HeaderMap, Response, StatusCode},
   response::{Html, IntoResponse, Redirect},
   routing::{get, post},
 };
@@ -14,6 +14,7 @@ use crate::{
   AppState,
   auth::{CookieKey, make_session_cookie, remove_session_cookie, verify_password},
   error::AppError,
+  privacy::extract_client_ip,
 };
 
 pub fn router() -> Router<AppState> {
@@ -43,9 +44,17 @@ pub struct LoginForm {
 
 async fn login_submit(
   State(state): State<AppState>,
+  headers: HeaderMap,
   jar: PrivateCookieJar<CookieKey>,
   Form(form): Form<LoginForm>,
 ) -> Result<Response<Body>, AppError> {
+  let ip_key = extract_client_ip(&headers)
+    .map(|ip| ip.to_string())
+    .unwrap_or_else(|| "unknown".to_string());
+  if !state.login_limiter.allow(&ip_key) {
+    return Err(AppError::TooManyRequests);
+  }
+
   let row: Option<(String, String)> =
     sqlx::query_as("SELECT id, password_hash FROM users WHERE username = ?")
       .bind(&form.username)
