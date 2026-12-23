@@ -1,10 +1,8 @@
-FROM rust:1.94-slim AS builder
+FROM rust:1.94-alpine AS builder
 
 WORKDIR /build
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-  pkg-config libssl-dev libsqlite3-dev \
-  && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache musl-dev pkgconfig
 
 COPY Cargo.toml Cargo.lock ./
 COPY src/ ./src/
@@ -13,11 +11,9 @@ COPY templates/ ./templates/
 COPY static/ ./static/
 RUN cargo build --release --locked
 
-FROM debian:bookworm-slim AS runtime
+FROM alpine:3.21 AS runtime
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-  ca-certificates libsqlite3-0 wget \
-  && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache ca-certificates
 
 WORKDIR /app
 
