@@ -1,3 +1,6 @@
+#[cfg(windows)]
+mod windows_service;
+
 use std::{sync::Arc, time::Duration};
 
 use tracing::{info, warn};
@@ -16,8 +19,24 @@ use my_analytics::{
   setup, templates,
 };
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+  #[cfg(windows)]
+  if std::env::args().any(|arg| arg == "--service") {
+    return windows_service::imp::run(|shutdown_rx| {
+      let rt = tokio::runtime::Runtime::new().expect("failed to create tokio runtime");
+      let _ = rt.block_on(run_server(async move {
+        let _ = shutdown_rx.await;
+      }));
+    });
+  }
+
+  let rt = tokio::runtime::Runtime::new()?;
+  rt.block_on(run_server(setup::handle_graceful_shutdown()))
+}
+
+async fn run_server(
+  shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
   dotenvy::dotenv().ok();
 
   tracing_subscriber::registry()
@@ -92,7 +111,7 @@ async fn main() -> anyhow::Result<()> {
   info!("Starting server on http://{}", bind_addr);
 
   axum::serve(listener, app)
-    .with_graceful_shutdown(setup::handle_graceful_shutdown())
+    .with_graceful_shutdown(shutdown)
     .await?;
 
   info!("Server shut down gracefully.");

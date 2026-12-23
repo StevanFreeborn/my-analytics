@@ -1,0 +1,22 @@
+[Unit]
+Description=My Analytics
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=my-analytics
+Group=my-analytics
+WorkingDirectory=/var/lib/my-analytics
+EnvironmentFile=/etc/my-analytics/env
+ExecStart=/usr/local/bin/my-analytics
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/my-analytics
+
+[Install]
+WantedBy=multi-user.target
