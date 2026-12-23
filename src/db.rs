@@ -1,6 +1,6 @@
 use sqlx::{
   SqlitePool,
-  sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+  sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 use std::{str::FromStr, time::Duration};
 
@@ -24,30 +24,21 @@ impl Database {
       tokio::fs::create_dir_all(parent).await?;
     }
 
-    let connect_options = SqliteConnectOptions::from_str(url)?.create_if_missing(true);
+    let connect_options = SqliteConnectOptions::from_str(url)?
+      .create_if_missing(true)
+      .journal_mode(SqliteJournalMode::Wal)
+      .synchronous(SqliteSynchronous::Normal)
+      .busy_timeout(Duration::from_secs(5))
+      .pragma("cache_size", "-64000")
+      .pragma("temp_store", "MEMORY")
+      .pragma("mmap_size", "268435456");
 
     let max_connections = if url.contains(":memory:") { 1 } else { 10 };
 
     let pool = SqlitePoolOptions::new()
       .max_connections(max_connections)
-      .acquire_timeout(Duration::from_secs(3))
+      .acquire_timeout(Duration::from_secs(5))
       .connect_with(connect_options)
-      .await?;
-
-    sqlx::query("PRAGMA journal_mode=WAL")
-      .execute(&pool)
-      .await?;
-    sqlx::query("PRAGMA synchronous=NORMAL")
-      .execute(&pool)
-      .await?;
-    sqlx::query("PRAGMA cache_size=-64000")
-      .execute(&pool)
-      .await?;
-    sqlx::query("PRAGMA temp_store=MEMORY")
-      .execute(&pool)
-      .await?;
-    sqlx::query("PRAGMA mmap_size=268435456")
-      .execute(&pool)
       .await?;
 
     Ok(Self { pool })
