@@ -16,7 +16,11 @@ No cookies, no third-party tracking scripts, and no raw IP addresses stored on d
 - Built-in GeoIP country lookup with optional monthly auto-updates
 - Optional data retention pruning
 
-## Quick Start with Docker
+## Installation
+
+My Analytics ships as a Docker image and as a single-file binary for Linux and Windows. Prebuilt binaries are attached to each GitHub Release.
+
+### Docker
 
 Create a `.env` file based on `.env.example`, then start the container:
 
@@ -24,7 +28,37 @@ Create a `.env` file based on `.env.example`, then start the container:
 docker compose up -d
 ```
 
-On first run, an admin account is created using `ADMIN_USERNAME` and `ADMIN_PASSWORD`. If `ADMIN_PASSWORD` is unset, a random password is generated and printed to the container logs.
+### Linux (`systemd`)
+
+1. Download `my-analytics-linux-x86_64` or `my-analytics-linux-arm64` from the latest release to `/usr/local/bin/my-analytics` and make it executable.
+2. Create a service user and data directory:
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin my-analytics
+sudo mkdir -p /var/lib/my-analytics /etc/my-analytics
+sudo chown my-analytics:my-analytics /var/lib/my-analytics
+```
+
+3. Copy `.env.example` to `/etc/my-analytics/env` and set your values.
+4. Copy `deploy/my-analytics.service` to `/etc/systemd/system/my-analytics.service`, then enable and start it:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now my-analytics
+```
+
+### Windows Service
+
+1. Download `my-analytics-windows-x86_64.exe` from the latest release to `C:\Program Files\MyAnalytics\my-analytics.exe`.
+2. Place a `.env` file alongside the binary (or set system environment variables).
+3. Register and start the service from an elevated Command Prompt:
+
+```cmd
+sc.exe create MyAnalytics binPath= "\"C:\Program Files\MyAnalytics\my-analytics.exe\" --service" start= auto
+sc.exe start MyAnalytics
+```
+
+On first run, an admin account is created using `ADMIN_USERNAME` and `ADMIN_PASSWORD`. If `ADMIN_PASSWORD` is unset, a random password is generated and printed to the logs.
 
 ## Tracking a Site
 
