@@ -4,6 +4,8 @@ A self-hosted, privacy-first web analytics platform built with Rust, Axum, HTMX,
 
 No cookies, no third-party tracking scripts, and no raw IP addresses stored on disk.
 
+https://github.com/user-attachments/assets/8137655e-0f73-43d7-a8cb-6bb1dfd6e74f
+
 ## Features
 
 - Multi-site tracking from a single instance
@@ -15,6 +17,36 @@ No cookies, no third-party tracking scripts, and no raw IP addresses stored on d
 - CSV and JSON data exports, plus a JSON stats API with API key support
 - Built-in GeoIP country lookup with optional monthly auto-updates
 - Optional data retention pruning
+
+### Walkthroughs
+
+<details>
+<summary>Filtering &amp; Drilldowns (pages, referrers, UTM campaigns)</summary>
+
+https://github.com/user-attachments/assets/c2acfdaf-53a2-4abc-be9c-6472310338cb
+
+</details>
+
+<details>
+<summary>Custom Events, Breakdowns &amp; Live Tracking</summary>
+
+https://github.com/user-attachments/assets/f7ae2fd6-9636-4723-abc1-9c45c7e307b1
+
+</details>
+
+<details>
+<summary>Managing Sites, Embed Snippets &amp; Public Dashboards</summary>
+
+https://github.com/user-attachments/assets/95e72ef5-8cf7-4e91-8491-2de76d21beca
+
+</details>
+
+<details>
+<summary>CSV/JSON Exports, API Keys &amp; Settings</summary>
+
+https://github.com/user-attachments/assets/93b970af-3066-471e-9fb8-4c4327448230
+
+</details>
 
 ## Installation
 
