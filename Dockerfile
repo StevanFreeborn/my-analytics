@@ -9,6 +9,7 @@ COPY src/ ./src/
 COPY migrations/ ./migrations/
 COPY templates/ ./templates/
 COPY static/ ./static/
+COPY benches/ ./benches/
 RUN cargo build --release --locked
 
 FROM alpine:3.21 AS runtime
