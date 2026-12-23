@@ -63,7 +63,7 @@
                   <td>{{ key.name }}</td>
                   <td><code>{{ key.key_prefix }}...</code></td>
                   <td>
-                    <form method="post" action="/settings/api-keys/{{ key.id }}/delete">
+                    <form method="post" action="/settings/api-keys/{{ key.id }}/delete" onsubmit="return confirm('Revoke API key {{ key.name }}?');">
                       <button type="submit" class="danger">Revoke</button>
                     </form>
                   </td>

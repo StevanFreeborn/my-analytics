@@ -41,8 +41,8 @@
               {% for site in sites %}
               <tr>
                 <td><a href="/?site={{ site.id }}">{{ site.domain }}</a></td>
-                <td>
-                  <div class="inline-form">
+                <td class="nowrap">
+                  <div class="inline-form nowrap">
                     <form method="post" action="/sites/{{ site.id }}/toggle-public">
                       <button type="submit">{% if site.public_dashboard %}Public{% else %}Private{% endif %}</button>
                     </form>
@@ -51,12 +51,17 @@
                     {% endif %}
                   </div>
                 </td>
-                <td class="muted">{{ site.created_at }}</td>
+                <td class="muted nowrap">{{ site.created_at }}</td>
                 <td>
-                  <code>&lt;script async defer data-site="{{ site.id }}" src="/tracker.js"&gt;&lt;/script&gt;</code>
+                  <pre class="code-block"><code>&lt;script
+  async
+  defer
+  data-site="{{ site.id }}"
+  src="/tracker.js"
+&gt;&lt;/script&gt;</code></pre>
                 </td>
                 <td>
-                  <form method="post" action="/sites/{{ site.id }}/delete">
+                  <form method="post" action="/sites/{{ site.id }}/delete" onsubmit="return confirm('Delete {{ site.domain }}? This cannot be undone.');">
                     <button type="submit" class="danger">Delete</button>
                   </form>
                 </td>

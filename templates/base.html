@@ -298,11 +298,36 @@
         word-break: break-all;
       }
 
+      pre.code-block {
+        margin: 0;
+        padding: 0.6rem 0.75rem;
+        background: var(--tint-strong);
+        overflow-x: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.78rem;
+        line-height: 1.45;
+      }
+
+      pre.code-block code {
+        background: none;
+        padding: 0;
+        word-break: normal;
+        white-space: pre;
+      }
+
+      .nowrap {
+        white-space: nowrap;
+      }
+
       .inline-form {
         display: flex;
         align-items: center;
         gap: 0.5rem;
         flex-wrap: wrap;
+      }
+
+      .inline-form.nowrap {
+        flex-wrap: nowrap;
       }
     </style>
     {% block head %}{% endblock %}
