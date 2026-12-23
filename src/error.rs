@@ -24,6 +24,9 @@ pub enum AppError {
 
   #[error("Unauthorized")]
   Unauthorized,
+
+  #[error("Too many requests")]
+  TooManyRequests,
 }
 
 impl IntoResponse for AppError {
@@ -32,6 +35,7 @@ impl IntoResponse for AppError {
       AppError::BadRequest(_) => StatusCode::BAD_REQUEST,
       AppError::NotFound => StatusCode::NOT_FOUND,
       AppError::Unauthorized => StatusCode::UNAUTHORIZED,
+      AppError::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
       _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
 

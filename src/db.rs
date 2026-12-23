@@ -26,8 +26,10 @@ impl Database {
 
     let connect_options = SqliteConnectOptions::from_str(url)?.create_if_missing(true);
 
+    let max_connections = if url.contains(":memory:") { 1 } else { 10 };
+
     let pool = SqlitePoolOptions::new()
-      .max_connections(10)
+      .max_connections(max_connections)
       .acquire_timeout(Duration::from_secs(3))
       .connect_with(connect_options)
       .await?;

@@ -8,6 +8,8 @@ pub struct Config {
   pub admin_username: String,
   pub admin_password: Option<String>,
   pub secret_key: Option<String>,
+  pub geoip_db_path: Option<String>,
+  pub data_retention_days: Option<u32>,
 }
 
 impl Config {
@@ -23,6 +25,10 @@ impl Config {
       admin_username: env::var("ADMIN_USERNAME").unwrap_or_else(|_| "admin".to_string()),
       admin_password: env::var("ADMIN_PASSWORD").ok(),
       secret_key: env::var("SECRET_KEY").ok(),
+      geoip_db_path: env::var("GEOIP_DB_PATH").ok(),
+      data_retention_days: env::var("DATA_RETENTION_DAYS")
+        .ok()
+        .and_then(|v| v.parse().ok()),
     }
   }
 }
