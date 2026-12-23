@@ -44,7 +44,15 @@
                 <td class="nowrap">
                   <div class="inline-form nowrap">
                     <form method="post" action="/sites/{{ site.id }}/toggle-public">
-                      <button type="submit">{% if site.public_dashboard %}Public{% else %}Private{% endif %}</button>
+                      <button
+                        type="submit"
+                        class="toggle {% if site.public_dashboard %}is-on{% endif %}"
+                        role="switch"
+                        aria-checked="{% if site.public_dashboard %}true{% else %}false{% endif %}"
+                      >
+                        <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                        <span>{% if site.public_dashboard %}Public{% else %}Private{% endif %}</span>
+                      </button>
                     </form>
                     {% if site.public_dashboard %}
                     <a href="/public/{{ site.domain }}">View</a>
