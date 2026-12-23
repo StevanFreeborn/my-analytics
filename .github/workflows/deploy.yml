@@ -180,7 +180,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.sha }}
-          name: ${{ github.sha }}
+          tag_name: sha-${{ github.sha }}
+          name: sha-${{ github.sha }}
           files: dist/*
           generate_release_notes: true
