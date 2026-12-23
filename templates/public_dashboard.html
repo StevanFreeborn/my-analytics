@@ -4,18 +4,22 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 {% endblock %}
 {% block body %}
-    <header>
-      <h1>{{ domain }} — Public Analytics</h1>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <h1 class="brand">{{ domain }} — Public Analytics</h1>
+      </div>
     </header>
 
-    <main>
+    <main class="container">
       <section id="metrics">{% include "partials/metrics.html" %}</section>
-      <section id="chart">{% include "partials/chart.html" %}</section>
-      <section id="pages">{% include "partials/pages.html" %}</section>
-      <section id="referrers">{% include "partials/referrers.html" %}</section>
-      <section id="utm">{% include "partials/utm.html" %}</section>
-      <section id="countries">{% include "partials/countries.html" %}</section>
-      <section id="devices">{% include "partials/devices.html" %}</section>
-      <section id="events">{% include "partials/events.html" %}</section>
+      <section id="chart" class="card">{% include "partials/chart.html" %}</section>
+      <div class="grid-2">
+        <section id="pages" class="card">{% include "partials/pages.html" %}</section>
+        <section id="referrers" class="card">{% include "partials/referrers.html" %}</section>
+        <section id="utm" class="card">{% include "partials/utm.html" %}</section>
+        <section id="countries" class="card">{% include "partials/countries.html" %}</section>
+        <section id="devices" class="card">{% include "partials/devices.html" %}</section>
+        <section id="events" class="card">{% include "partials/events.html" %}</section>
+      </div>
     </main>
 {% endblock %}

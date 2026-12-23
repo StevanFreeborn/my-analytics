@@ -1,75 +1,80 @@
 {% extends "base.html" %}
 {% block title %}My Analytics — Settings{% endblock %}
 {% block body %}
-    <header>
-      <h1>Settings</h1>
-      <nav>
-        <a href="/">Dashboard</a>
-        <a href="/sites">Sites</a>
-        <form method="post" action="/logout">
-          <button type="submit">Sign out</button>
-        </form>
-      </nav>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <h1 class="brand">My Analytics</h1>
+        <nav class="nav">
+          <a href="/">Dashboard</a>
+          <a href="/sites">Sites</a>
+          <a href="/settings">Settings</a>
+          <form method="post" action="/logout">
+            <button type="submit">Sign out</button>
+          </form>
+        </nav>
+      </div>
     </header>
 
-    <main>
+    <main class="container">
       {% if message %}
-      <p>{{ message }}</p>
+      <section class="card">
+        <p style="margin: 0;">{{ message }}</p>
+        {% if new_token %}
+        <p style="margin: 0.5rem 0 0;">New API key: <code>{{ new_token }}</code></p>
+        {% endif %}
+      </section>
       {% endif %}
 
-      {% if new_token %}
-      <p>New API key: <code>{{ new_token }}</code></p>
-      {% endif %}
+      <div class="grid-2">
+        <section class="card">
+          <h2>Change Password</h2>
+          <form method="post" action="/settings/password">
+            <div class="field">
+              <label for="current_password">Current password</label>
+              <input id="current_password" type="password" name="current_password" required />
+            </div>
+            <div class="field">
+              <label for="new_password">New password</label>
+              <input id="new_password" type="password" name="new_password" minlength="8" required />
+            </div>
+            <button type="submit" class="primary">Update password</button>
+          </form>
+        </section>
 
-      <section>
-        <h2>Change Password</h2>
-        <form method="post" action="/settings/password">
-          <div>
-            <label for="current_password">Current password</label>
-            <input id="current_password" type="password" name="current_password" required />
+        <section class="card">
+          <h2>API Keys</h2>
+          <form method="post" action="/settings/api-keys" class="inline-form" style="margin-bottom: 1rem;">
+            <input id="key_name" type="text" name="name" placeholder="e.g. CLI script" aria-label="Key name" required />
+            <button type="submit" class="primary">Create API key</button>
+          </form>
+
+          <div class="table-scroll">
+            <table class="table-left">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Prefix</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for key in api_keys %}
+                <tr>
+                  <td>{{ key.name }}</td>
+                  <td><code>{{ key.key_prefix }}...</code></td>
+                  <td>
+                    <form method="post" action="/settings/api-keys/{{ key.id }}/delete">
+                      <button type="submit" class="danger">Revoke</button>
+                    </form>
+                  </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="3" class="muted">No API keys yet.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
           </div>
-          <div>
-            <label for="new_password">New password</label>
-            <input id="new_password" type="password" name="new_password" minlength="8" required />
-          </div>
-          <button type="submit">Update password</button>
-        </form>
-      </section>
-
-      <section>
-        <h2>API Keys</h2>
-        <form method="post" action="/settings/api-keys">
-          <label for="key_name">Key name</label>
-          <input id="key_name" type="text" name="name" placeholder="e.g. CLI script" required />
-          <button type="submit">Create API key</button>
-        </form>
-
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Prefix</th>
-              <th>Created</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for key in api_keys %}
-            <tr>
-              <td>{{ key.name }}</td>
-              <td><code>{{ key.key_prefix }}...</code></td>
-              <td>{{ key.created_at }}</td>
-              <td>
-                <form method="post" action="/settings/api-keys/{{ key.id }}/delete">
-                  <button type="submit">Revoke</button>
-                </form>
-              </td>
-            </tr>
-            {% else %}
-            <tr><td colspan="4">No API keys yet.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </section>
+        </section>
+      </div>
     </main>
 {% endblock %}

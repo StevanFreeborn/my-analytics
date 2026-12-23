@@ -1,36 +1,39 @@
 {% extends "base.html" %}
 {% block title %}My Analytics — Login{% endblock %}
 {% block body %}
-    <div>
-      <p class="subtitle">Sign in to your dashboard</p>
+    <div class="auth-wrap">
+      <div class="card auth-card">
+        <h1 class="brand" style="margin-bottom: 0.25rem;">My Analytics</h1>
+        <p class="muted" style="margin: 0 0 1.25rem;">Sign in to your dashboard</p>
 
-      {% if error %}
-      <div>{{ error }}</div>
-      {% endif %}
+        {% if error %}
+        <div class="error">{{ error }}</div>
+        {% endif %}
 
-      <form method="post" action="/login">
-        <div>
-          <label for="username">Username</label>
-          <input
-            id="username"
-            type="text"
-            name="username"
-            autocomplete="username"
-            required
-            autofocus
-          />
-        </div>
-        <div>
-          <label for="password">Password</label>
-          <input
-            id="password"
-            type="password"
-            name="password"
-            autocomplete="current-password"
-            required
-          />
-        </div>
-        <button type="submit">Sign in</button>
-      </form>
+        <form method="post" action="/login">
+          <div class="field">
+            <label for="username">Username</label>
+            <input
+              id="username"
+              type="text"
+              name="username"
+              autocomplete="username"
+              required
+              autofocus
+            />
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <input
+              id="password"
+              type="password"
+              name="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <button type="submit" class="primary" style="width: 100%;">Sign in</button>
+        </form>
+      </div>
     </div>
 {% endblock %}

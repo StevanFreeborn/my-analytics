@@ -1,63 +1,70 @@
 {% extends "base.html" %}
 {% block title %}My Analytics — Sites{% endblock %}
 {% block body %}
-    <header>
-      <h1>Sites</h1>
-      <nav>
-        <a href="/">Dashboard</a>
-        <form method="post" action="/logout">
-          <button type="submit">Sign out</button>
-        </form>
-      </nav>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <h1 class="brand">My Analytics</h1>
+        <nav class="nav">
+          <a href="/">Dashboard</a>
+          <a href="/sites">Sites</a>
+          <a href="/settings">Settings</a>
+          <form method="post" action="/logout">
+            <button type="submit">Sign out</button>
+          </form>
+        </nav>
+      </div>
     </header>
 
-    <main>
-      <section>
+    <main class="container">
+      <section class="card">
         <h2>Add a site</h2>
-        <form method="post" action="/sites">
-          <label for="domain">Domain</label>
-          <input id="domain" type="text" name="domain" placeholder="example.com" required />
-          <button type="submit">Add site</button>
+        <form method="post" action="/sites" class="inline-form">
+          <input id="domain" type="text" name="domain" placeholder="example.com" aria-label="Domain" required />
+          <button type="submit" class="primary">Add site</button>
         </form>
       </section>
 
-      <section>
+      <section class="card">
         <h2>Tracked sites</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Domain</th>
-              <th>Public dashboard</th>
-              <th>Created</th>
-              <th>Embed snippet</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for site in sites %}
-            <tr>
-              <td><a href="/?site={{ site.id }}">{{ site.domain }}</a></td>
-              <td>
-                <form method="post" action="/sites/{{ site.id }}/toggle-public">
-                  <button type="submit">{% if site.public_dashboard %}Public{% else %}Private{% endif %}</button>
-                </form>
-                {% if site.public_dashboard %}
-                <a href="/public/{{ site.domain }}">View public</a>
-                {% endif %}
-              </td>
-              <td>{{ site.created_at }}</td>
-              <td>
-                <code>&lt;script async defer data-site="{{ site.id }}" src="/tracker.js"&gt;&lt;/script&gt;</code>
-              </td>
-              <td>
-                <form method="post" action="/sites/{{ site.id }}/delete">
-                  <button type="submit">Delete</button>
-                </form>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+        <div class="table-scroll">
+          <table class="table-left">
+            <thead>
+              <tr>
+                <th>Domain</th>
+                <th>Visibility</th>
+                <th>Created</th>
+                <th>Embed snippet</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for site in sites %}
+              <tr>
+                <td><a href="/?site={{ site.id }}">{{ site.domain }}</a></td>
+                <td>
+                  <div class="inline-form">
+                    <form method="post" action="/sites/{{ site.id }}/toggle-public">
+                      <button type="submit">{% if site.public_dashboard %}Public{% else %}Private{% endif %}</button>
+                    </form>
+                    {% if site.public_dashboard %}
+                    <a href="/public/{{ site.domain }}">View</a>
+                    {% endif %}
+                  </div>
+                </td>
+                <td class="muted">{{ site.created_at }}</td>
+                <td>
+                  <code>&lt;script async defer data-site="{{ site.id }}" src="/tracker.js"&gt;&lt;/script&gt;</code>
+                </td>
+                <td>
+                  <form method="post" action="/sites/{{ site.id }}/delete">
+                    <button type="submit" class="danger">Delete</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </section>
     </main>
 {% endblock %}

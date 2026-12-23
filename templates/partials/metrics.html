@@ -1,15 +1,26 @@
-<h2>Summary</h2>
-<dl>
-  <dt>Active now (5m)</dt>
-  <dd>{{ metrics.active_visitors }}</dd>
-  <dt>Visitors</dt>
-  <dd>{{ metrics.visitors }}</dd>
-  <dt>Pageviews</dt>
-  <dd>{{ metrics.pageviews }}</dd>
-  <dt>Avg. time on page</dt>
-  <dd>{{ metrics.avg_duration_sec }}s</dd>
-  <dt>Avg. scroll depth</dt>
-  <dd>{{ metrics.avg_scroll_depth }}%</dd>
-  <dt>Bounce rate</dt>
-  <dd>{{ metrics.bounce_rate }}%</dd>
-</dl>
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Active now (5m)</div>
+    <div class="kpi-value">{{ metrics.active_visitors }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Visitors</div>
+    <div class="kpi-value">{{ metrics.visitors }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Pageviews</div>
+    <div class="kpi-value">{{ metrics.pageviews }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Avg. time on page</div>
+    <div class="kpi-value">{{ metrics.avg_duration_sec }}s</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Avg. scroll depth</div>
+    <div class="kpi-value">{{ metrics.avg_scroll_depth }}%</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Bounce rate</div>
+    <div class="kpi-value">{{ metrics.bounce_rate }}%</div>
+  </div>
+</div>
