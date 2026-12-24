@@ -4,7 +4,7 @@ A self-hosted, privacy-first web analytics platform built with Rust, Axum, HTMX,
 
 No cookies, no third-party tracking scripts, and no raw IP addresses stored on disk.
 
-https://github.com/user-attachments/assets/8137655e-0f73-43d7-a8cb-6bb1dfd6e74f
+[![Watch My Analytics Overview Demo](https://share.stevanfreeborn.com/my-analytics/01-overview.png)](https://share.stevanfreeborn.com/my-analytics/01-overview.mp4)
 
 ## Features
 
@@ -23,28 +23,28 @@ https://github.com/user-attachments/assets/8137655e-0f73-43d7-a8cb-6bb1dfd6e74f
 <details>
 <summary>Filtering &amp; Drilldowns (pages, referrers, UTM campaigns)</summary>
 
-https://github.com/user-attachments/assets/c2acfdaf-53a2-4abc-be9c-6472310338cb
+[![Watch Filtering & Drilldowns Demo](https://share.stevanfreeborn.com/my-analytics/02-filtering-and-drilldown.png)](https://share.stevanfreeborn.com/my-analytics/02-filtering-and-drilldown.mp4)
 
 </details>
 
 <details>
 <summary>Custom Events, Breakdowns &amp; Live Tracking</summary>
 
-https://github.com/user-attachments/assets/f7ae2fd6-9636-4723-abc1-9c45c7e307b1
+[![Watch Custom Events, Breakdowns & Live Tracking Demo](https://share.stevanfreeborn.com/my-analytics/03-events-and-live-tracking.png)](https://share.stevanfreeborn.com/my-analytics/03-events-and-live-tracking.mp4)
 
 </details>
 
 <details>
 <summary>Managing Sites, Embed Snippets &amp; Public Dashboards</summary>
 
-https://github.com/user-attachments/assets/95e72ef5-8cf7-4e91-8491-2de76d21beca
+[![Watch Managing Sites, Embed Snippets & Public Dashboards Demo](https://share.stevanfreeborn.com/my-analytics/04-sites-and-public-dashboard.png)](https://share.stevanfreeborn.com/my-analytics/04-sites-and-public-dashboard.mp4)
 
 </details>
 
 <details>
 <summary>CSV/JSON Exports, API Keys &amp; Settings</summary>
 
-https://github.com/user-attachments/assets/93b970af-3066-471e-9fb8-4c4327448230
+[![Watch CSV/JSON Exports, API Keys & Settings Demo](https://share.stevanfreeborn.com/my-analytics/05-settings-api-keys-and-export.png)](https://share.stevanfreeborn.com/my-analytics/05-settings-api-keys-and-export.mp4)
 
 </details>
 
