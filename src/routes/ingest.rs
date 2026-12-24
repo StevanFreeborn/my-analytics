@@ -14,7 +14,7 @@ use crate::{
     event::{Event, EventPayload},
     pageview::{Pageview, PageviewPayload, PageviewUpdatePayload},
   },
-  privacy::{extract_client_ip, is_bot},
+  privacy::{extract_client_ip, ip_matches_rule, is_bot},
 };
 
 pub fn router() -> Router<AppState> {
@@ -211,17 +211,21 @@ async fn pixel(
 }
 
 async fn is_ignored_ip(state: &AppState, ip: &str) -> Result<bool, sqlx::Error> {
-  if ip == "unknown" {
+  let Ok(parsed_ip) = ip.parse::<std::net::IpAddr>() else {
     return Ok(false);
-  }
-  if state.config.ignore_ips.iter().any(|ignored| ignored == ip) {
+  };
+  if state
+    .config
+    .ignore_ips
+    .iter()
+    .any(|rule| ip_matches_rule(parsed_ip, rule))
+  {
     return Ok(true);
   }
-  let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ignored_ips WHERE ip = ?")
-    .bind(ip)
-    .fetch_one(&state.db.pool)
+  let rules: Vec<String> = sqlx::query_scalar("SELECT ip FROM ignored_ips")
+    .fetch_all(&state.db.pool)
     .await?;
-  Ok(count > 0)
+  Ok(rules.iter().any(|rule| ip_matches_rule(parsed_ip, rule)))
 }
 
 async fn site_exists(state: &AppState, site_id: &str) -> Result<bool, sqlx::Error> {

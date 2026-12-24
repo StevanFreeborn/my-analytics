@@ -189,6 +189,30 @@ pub fn extract_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
     .and_then(|s| s.trim().parse::<IpAddr>().ok())
 }
 
+pub fn format_ignorable_ip(ip: IpAddr) -> String {
+  match ip {
+    IpAddr::V4(v4) => v4.to_string(),
+    IpAddr::V6(v6) => ipnetwork::Ipv6Network::new(v6, 64)
+      .map(|net| format!("{}/64", net.network()))
+      .unwrap_or_else(|_| v6.to_string()),
+  }
+}
+
+pub fn parse_ip_or_cidr(input: &str) -> Option<ipnetwork::IpNetwork> {
+  let trimmed = input.trim();
+  if let Ok(net) = trimmed.parse::<ipnetwork::IpNetwork>() {
+    return Some(net);
+  }
+  trimmed
+    .parse::<IpAddr>()
+    .ok()
+    .map(ipnetwork::IpNetwork::from)
+}
+
+pub fn ip_matches_rule(ip: IpAddr, rule: &str) -> bool {
+  parse_ip_or_cidr(rule).is_some_and(|net| net.contains(ip))
+}
+
 pub fn is_bot(ua: &str) -> bool {
   let lower = ua.to_ascii_lowercase();
   const BOT_MARKERS: &[&str] = &[

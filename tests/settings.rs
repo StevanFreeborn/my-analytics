@@ -201,3 +201,91 @@ async fn ignored_ip_management_and_ingest_exclusion() {
     .unwrap();
   assert_eq!(count, 1);
 }
+
+#[tokio::test]
+async fn ipv6_current_ip_suggests_slash_64_and_cidr_excludes_subnet() {
+  let (app, state) = common::test_app_with_state().await;
+  let cookie = common::login_cookie(&app).await;
+
+  // Settings page suggests /64 prefix for IPv6 clients
+  let res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri("/settings")
+        .header(header::COOKIE, &cookie)
+        .header("x-forwarded-for", "2605:a601:2137:6d00:45c7:d443:f713:7ce5")
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::OK);
+  let html = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec())
+    .unwrap()
+    .replace("&#x2f;", "/");
+  assert!(html.contains("2605:a601:2137:6d00::/64"));
+
+  // Add the /64 CIDR
+  let add_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/settings/ignored-ips")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(
+          "ip=2605%3Aa601%3A2137%3A6d00%3A%3A%2F64&label=Home+IPv6",
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(add_res.status(), StatusCode::SEE_OTHER);
+
+  let payload = serde_json::json!({
+    "site_id": "default",
+    "url": "https://example.com/v6"
+  })
+  .to_string();
+
+  // Different host in same /64 -> ignored
+  let ignored_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .header("x-forwarded-for", "2605:a601:2137:6d00:1111:2222:3333:4444")
+        .body(Body::from(payload.clone()))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(ignored_res.status(), StatusCode::OK);
+
+  // Different /64 -> recorded
+  let allowed_res = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .header("x-forwarded-for", "2605:a601:2137:9999::1")
+        .body(Body::from(payload))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(allowed_res.status(), StatusCode::OK);
+
+  let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pageviews")
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  assert_eq!(count, 1);
+}
