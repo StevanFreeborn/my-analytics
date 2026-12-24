@@ -128,6 +128,7 @@ window.ma('signup', { plan: 'pro' });
 | `GEOIP_DB_PATH` | Path to a MaxMind or DB-IP country `.mmdb` file |
 | `GEOIP_AUTO_UPDATE` | Automatically download and refresh the free DB-IP country database |
 | `DATA_RETENTION_DAYS` | Automatically delete analytics data older than this many days |
+| `IGNORE_IPS` | Comma-separated IP addresses to exclude from tracking |
 | `RUST_LOG` | Log filter level |
 
 ## Development

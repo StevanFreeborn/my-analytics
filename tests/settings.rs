@@ -107,3 +107,97 @@ async fn api_key_creation_and_bearer_auth_on_stats_api() {
     .unwrap();
   assert_eq!(stats_res.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn ignored_ip_management_and_ingest_exclusion() {
+  let (app, state) = common::test_app_with_state().await;
+  let cookie = common::login_cookie(&app).await;
+
+  // Add ignored IP via settings
+  let res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/settings/ignored-ips")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("ip=203.0.113.77&label=Home"))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::SEE_OTHER);
+
+  // Pageview from ignored IP is silently dropped
+  let payload = serde_json::json!({
+    "site_id": "default",
+    "url": "https://example.com/secret"
+  })
+  .to_string();
+
+  let pv_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .header("x-forwarded-for", "203.0.113.77")
+        .body(Body::from(payload.clone()))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(pv_res.status(), StatusCode::OK);
+
+  let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pageviews")
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  assert_eq!(count, 0);
+
+  // Remove ignored IP
+  let id: String = sqlx::query_scalar("SELECT id FROM ignored_ips WHERE ip = ?")
+    .bind("203.0.113.77")
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+
+  let del_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri(format!("/settings/ignored-ips/{id}/delete"))
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(del_res.status(), StatusCode::SEE_OTHER);
+
+  // Pageview from that IP is now recorded
+  let pv_res2 = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .header("x-forwarded-for", "203.0.113.77")
+        .body(Body::from(payload))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(pv_res2.status(), StatusCode::OK);
+
+  let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pageviews")
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  assert_eq!(count, 1);
+}

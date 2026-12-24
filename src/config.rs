@@ -11,6 +11,7 @@ pub struct Config {
   pub geoip_db_path: Option<String>,
   pub geoip_auto_update: bool,
   pub data_retention_days: Option<u32>,
+  pub ignore_ips: Vec<String>,
 }
 
 impl Config {
@@ -33,6 +34,14 @@ impl Config {
       data_retention_days: env::var("DATA_RETENTION_DAYS")
         .ok()
         .and_then(|v| v.parse().ok()),
+      ignore_ips: env::var("IGNORE_IPS")
+        .map(|v| {
+          v.split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+        })
+        .unwrap_or_default(),
     }
   }
 }

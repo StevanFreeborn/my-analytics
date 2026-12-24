@@ -313,3 +313,21 @@ async fn ingest_rejects_unknown_site_id() {
     .unwrap();
   assert_eq!(count, 0);
 }
+
+#[tokio::test]
+async fn tracker_js_supports_ma_ignore_opt_out() {
+  let app = common::test_app().await;
+
+  let res = app
+    .oneshot(
+      Request::builder()
+        .uri("/tracker.js")
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::OK);
+  let js = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+  assert!(js.contains("ma_ignore"));
+}

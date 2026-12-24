@@ -1,6 +1,7 @@
 use axum::{
   Form, Router,
   extract::{Path, State},
+  http::HeaderMap,
   response::{Html, IntoResponse, Redirect},
   routing::{get, post},
 };
@@ -14,7 +15,7 @@ use crate::{
   AppState,
   auth::{CookieKey, SESSION_COOKIE, hash_password, verify_password},
   error::AppError,
-  privacy::hash_api_key,
+  privacy::{extract_client_ip, hash_api_key},
 };
 
 #[derive(Debug, sqlx::FromRow)]
@@ -25,21 +26,38 @@ struct ApiKeyRow {
   created_at: String,
 }
 
+#[derive(Debug, sqlx::FromRow)]
+struct IgnoredIpRow {
+  id: String,
+  ip: String,
+  label: Option<String>,
+  created_at: String,
+}
+
 pub fn router() -> Router<AppState> {
   Router::new()
     .route("/settings", get(settings_page))
     .route("/settings/password", post(change_password))
     .route("/settings/api-keys", post(create_api_key))
     .route("/settings/api-keys/{id}/delete", post(delete_api_key))
+    .route("/settings/ignored-ips", post(add_ignored_ip))
+    .route("/settings/ignored-ips/{id}/delete", post(delete_ignored_ip))
 }
 
 async fn render_settings(
   state: &AppState,
+  current_ip: Option<String>,
   new_token: Option<String>,
   message: Option<&str>,
 ) -> Result<Html<String>, AppError> {
   let keys = sqlx::query_as::<_, ApiKeyRow>(
     "SELECT id, name, key_prefix, created_at FROM api_keys ORDER BY created_at DESC",
+  )
+  .fetch_all(&state.db.pool)
+  .await?;
+
+  let ignored_ips = sqlx::query_as::<_, IgnoredIpRow>(
+    "SELECT id, ip, label, created_at FROM ignored_ips ORDER BY created_at DESC",
   )
   .fetch_all(&state.db.pool)
   .await?;
@@ -53,6 +71,13 @@ async fn render_settings(
         key_prefix => k.key_prefix,
         created_at => k.created_at,
       }).collect::<Vec<_>>(),
+      ignored_ips => ignored_ips.iter().map(|i| context! {
+        id => i.id,
+        ip => i.ip,
+        label => i.label.as_deref().unwrap_or(""),
+        created_at => i.created_at,
+      }).collect::<Vec<_>>(),
+      current_ip => current_ip,
       new_token => new_token,
       message => message,
     },
@@ -61,8 +86,12 @@ async fn render_settings(
   Ok(Html(html))
 }
 
-async fn settings_page(State(state): State<AppState>) -> Result<Html<String>, AppError> {
-  render_settings(&state, None, None).await
+async fn settings_page(
+  State(state): State<AppState>,
+  headers: HeaderMap,
+) -> Result<Html<String>, AppError> {
+  let current_ip = extract_client_ip(&headers).map(|ip| ip.to_string());
+  render_settings(&state, current_ip, None, None).await
 }
 
 #[derive(Deserialize)]
@@ -116,6 +145,7 @@ struct CreateApiKeyForm {
 
 async fn create_api_key(
   State(state): State<AppState>,
+  headers: HeaderMap,
   Form(form): Form<CreateApiKeyForm>,
 ) -> Result<Html<String>, AppError> {
   let name = form.name.trim().to_string();
@@ -140,8 +170,10 @@ async fn create_api_key(
   .execute(&state.db.pool)
   .await?;
 
+  let current_ip = extract_client_ip(&headers).map(|ip| ip.to_string());
   render_settings(
     &state,
+    current_ip,
     Some(raw_token),
     Some("API key created. Copy it now, as it will not be shown again."),
   )
@@ -153,6 +185,52 @@ async fn delete_api_key(
   Path(id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
   sqlx::query("DELETE FROM api_keys WHERE id = ?")
+    .bind(&id)
+    .execute(&state.db.pool)
+    .await?;
+
+  Ok(Redirect::to("/settings"))
+}
+
+#[derive(Deserialize)]
+struct AddIgnoredIpForm {
+  ip: String,
+  label: Option<String>,
+}
+
+async fn add_ignored_ip(
+  State(state): State<AppState>,
+  Form(form): Form<AddIgnoredIpForm>,
+) -> Result<impl IntoResponse, AppError> {
+  let ip = form.ip.trim().to_string();
+  if ip.parse::<std::net::IpAddr>().is_err() {
+    return Err(AppError::BadRequest(
+      "Valid IP address is required".to_string(),
+    ));
+  }
+  let label = form
+    .label
+    .map(|l| l.trim().to_string())
+    .filter(|l| !l.is_empty());
+  let id = Uuid::new_v4().to_string();
+  let now = Utc::now().to_rfc3339();
+
+  sqlx::query("INSERT OR IGNORE INTO ignored_ips (id, ip, label, created_at) VALUES (?, ?, ?, ?)")
+    .bind(&id)
+    .bind(&ip)
+    .bind(&label)
+    .bind(&now)
+    .execute(&state.db.pool)
+    .await?;
+
+  Ok(Redirect::to("/settings"))
+}
+
+async fn delete_ignored_ip(
+  State(state): State<AppState>,
+  Path(id): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+  sqlx::query("DELETE FROM ignored_ips WHERE id = ?")
     .bind(&id)
     .execute(&state.db.pool)
     .await?;

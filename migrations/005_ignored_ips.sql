@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS ignored_ips (
+  id TEXT PRIMARY KEY,
+  ip TEXT NOT NULL UNIQUE,
+  label TEXT,
+  created_at TEXT NOT NULL
+);

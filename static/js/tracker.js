@@ -6,6 +6,19 @@
     return;
   }
 
+  // Per-browser opt-out via ?ma_ignore=true/false and localStorage
+  try {
+    var maParams = new URLSearchParams(window.location.search);
+    if (maParams.get('ma_ignore') === 'true') {
+      localStorage.setItem('ma_ignore', 'true');
+    } else if (maParams.get('ma_ignore') === 'false') {
+      localStorage.removeItem('ma_ignore');
+    }
+    if (localStorage.getItem('ma_ignore') === 'true') {
+      return;
+    }
+  } catch (e) {}
+
   var scriptEl = document.currentScript;
   var siteId = scriptEl && scriptEl.getAttribute('data-site');
   var baseUrl = scriptEl ? new URL(scriptEl.src).origin : '';

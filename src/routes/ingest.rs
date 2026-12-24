@@ -48,6 +48,10 @@ async fn ingest_pageview(
     return Err(AppError::TooManyRequests);
   }
 
+  if is_ignored_ip(&state, &ip_str).await? {
+    return Ok((StatusCode::OK, Json(serde_json::json!({ "id": null }))));
+  }
+
   let site_id = payload.site_id.as_deref().unwrap_or("default");
   if !site_exists(&state, site_id).await? {
     return Err(AppError::NotFound);
@@ -106,6 +110,10 @@ async fn ingest_event(
     return Err(AppError::TooManyRequests);
   }
 
+  if is_ignored_ip(&state, &ip_str).await? {
+    return Ok(StatusCode::OK);
+  }
+
   let site_id = payload.site_id.as_deref().unwrap_or("default");
   if !site_exists(&state, site_id).await? {
     return Err(AppError::NotFound);
@@ -155,33 +163,35 @@ async fn pixel(
     let ip_str = client_ip
       .map(|ip| ip.to_string())
       .unwrap_or_else(|| "unknown".to_string());
-    let site_id = q.s.as_deref().unwrap_or("default");
-    let is_unique =
-      state
-        .visitor_tracker
-        .is_unique_today(site_id, &ip_str, header_ua.unwrap_or(""));
-    let country = client_ip.and_then(|ip| state.geoip.lookup_country(ip));
+    if !is_ignored_ip(&state, &ip_str).await.unwrap_or(false) {
+      let site_id = q.s.as_deref().unwrap_or("default");
+      let is_unique =
+        state
+          .visitor_tracker
+          .is_unique_today(site_id, &ip_str, header_ua.unwrap_or(""));
+      let country = client_ip.and_then(|ip| state.geoip.lookup_country(ip));
 
-    let payload = PageviewPayload {
-      site_id: q.s,
-      url,
-      referrer: q.r,
-      timezone: q.tz,
-      screen_width: None,
-      screen_height: None,
-      user_agent: None,
-      duration_ms: None,
-      scroll_depth: None,
-      exit_page: None,
-      utm_source: None,
-      utm_medium: None,
-      utm_campaign: None,
-      utm_content: None,
-      utm_term: None,
-    };
+      let payload = PageviewPayload {
+        site_id: q.s,
+        url,
+        referrer: q.r,
+        timezone: q.tz,
+        screen_width: None,
+        screen_height: None,
+        user_agent: None,
+        duration_ms: None,
+        scroll_depth: None,
+        exit_page: None,
+        utm_source: None,
+        utm_medium: None,
+        utm_campaign: None,
+        utm_content: None,
+        utm_term: None,
+      };
 
-    let pv = Pageview::from_payload(payload, header_ua, country, is_unique);
-    let _ = insert_pageview(&state, &pv).await;
+      let pv = Pageview::from_payload(payload, header_ua, country, is_unique);
+      let _ = insert_pageview(&state, &pv).await;
+    }
   }
 
   let gif: &[u8] = &[
@@ -198,6 +208,20 @@ async fn pixel(
     ],
     gif.to_vec(),
   )
+}
+
+async fn is_ignored_ip(state: &AppState, ip: &str) -> Result<bool, sqlx::Error> {
+  if ip == "unknown" {
+    return Ok(false);
+  }
+  if state.config.ignore_ips.iter().any(|ignored| ignored == ip) {
+    return Ok(true);
+  }
+  let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ignored_ips WHERE ip = ?")
+    .bind(ip)
+    .fetch_one(&state.db.pool)
+    .await?;
+  Ok(count > 0)
 }
 
 async fn site_exists(state: &AppState, site_id: &str) -> Result<bool, sqlx::Error> {

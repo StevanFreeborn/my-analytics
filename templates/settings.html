@@ -76,5 +76,53 @@
           </div>
         </section>
       </div>
+
+      <section class="card">
+        <h2>Ignored IPs</h2>
+        <p class="muted" style="margin: 0 0 1rem;">
+          Exclude visits from specific IP addresses across all tracked sites. You can also opt out a single browser by visiting any tracked site with <code>?ma_ignore=true</code>.
+        </p>
+
+        {% if current_ip %}
+        <form method="post" action="/settings/ignored-ips" class="inline-form" style="margin-bottom: 1rem;">
+          <input type="hidden" name="ip" value="{{ current_ip }}" />
+          <input type="hidden" name="label" value="My IP" />
+          <button type="submit" class="primary">Ignore my current IP ({{ current_ip }})</button>
+        </form>
+        {% endif %}
+
+        <form method="post" action="/settings/ignored-ips" class="inline-form" style="margin-bottom: 1rem;">
+          <input type="text" name="ip" placeholder="203.0.113.10" aria-label="IP address" required />
+          <input type="text" name="label" placeholder="Label (optional)" aria-label="Label" />
+          <button type="submit">Add IP</button>
+        </form>
+
+        <div class="table-scroll">
+          <table class="table-left">
+            <thead>
+              <tr>
+                <th>IP Address</th>
+                <th>Label</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in ignored_ips %}
+              <tr>
+                <td><code>{{ item.ip }}</code></td>
+                <td class="muted">{{ item.label }}</td>
+                <td>
+                  <form method="post" action="/settings/ignored-ips/{{ item.id }}/delete" onsubmit="return confirm('Remove {{ item.ip }} from ignored IPs?');">
+                    <button type="submit" class="danger">Remove</button>
+                  </form>
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="3" class="muted">No ignored IPs yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </main>
 {% endblock %}

@@ -35,6 +35,7 @@ async fn bench_state() -> AppState {
     geoip_db_path: None,
     geoip_auto_update: false,
     data_retention_days: None,
+    ignore_ips: Vec::new(),
   };
 
   Arc::new(AppStateInner {
