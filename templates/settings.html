@@ -92,7 +92,7 @@
         {% endif %}
 
         <form method="post" action="/settings/ignored-ips" class="inline-form" style="margin-bottom: 1rem;">
-          <input type="text" name="ip" placeholder="203.0.113.10" aria-label="IP address" required />
+          <input type="text" name="ip" placeholder="IP or CIDR (e.g. 203.0.113.0/24)" aria-label="IP address or CIDR" required />
           <input type="text" name="label" placeholder="Label (optional)" aria-label="Label" />
           <button type="submit">Add IP</button>
         </form>

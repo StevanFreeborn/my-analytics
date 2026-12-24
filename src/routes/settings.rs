@@ -15,7 +15,7 @@ use crate::{
   AppState,
   auth::{CookieKey, SESSION_COOKIE, hash_password, verify_password},
   error::AppError,
-  privacy::{extract_client_ip, hash_api_key},
+  privacy::{extract_client_ip, format_ignorable_ip, hash_api_key, parse_ip_or_cidr},
 };
 
 #[derive(Debug, sqlx::FromRow)]
@@ -90,7 +90,7 @@ async fn settings_page(
   State(state): State<AppState>,
   headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
-  let current_ip = extract_client_ip(&headers).map(|ip| ip.to_string());
+  let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
   render_settings(&state, current_ip, None, None).await
 }
 
@@ -170,7 +170,7 @@ async fn create_api_key(
   .execute(&state.db.pool)
   .await?;
 
-  let current_ip = extract_client_ip(&headers).map(|ip| ip.to_string());
+  let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
   render_settings(
     &state,
     current_ip,
@@ -203,9 +203,9 @@ async fn add_ignored_ip(
   Form(form): Form<AddIgnoredIpForm>,
 ) -> Result<impl IntoResponse, AppError> {
   let ip = form.ip.trim().to_string();
-  if ip.parse::<std::net::IpAddr>().is_err() {
+  if parse_ip_or_cidr(&ip).is_none() {
     return Err(AppError::BadRequest(
-      "Valid IP address is required".to_string(),
+      "Valid IP address or CIDR range is required".to_string(),
     ));
   }
   let label = form
