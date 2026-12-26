@@ -128,7 +128,10 @@ window.ma('signup', { plan: 'pro' });
 | `GEOIP_DB_PATH` | Path to a MaxMind or DB-IP country `.mmdb` file |
 | `GEOIP_AUTO_UPDATE` | Automatically download and refresh the free DB-IP country database |
 | `DATA_RETENTION_DAYS` | Automatically delete analytics data older than this many days |
-| `IGNORE_IPS` | Comma-separated IP addresses to exclude from tracking |
+| `IGNORE_IPS` | Comma-separated IP addresses or CIDRs to exclude from tracking |
+| `COOKIE_SECURE` | Set the `Secure` flag on session cookies (default `true`) |
+| `TRUSTED_PROXIES` | Comma-separated proxy CIDRs allowed to supply forwarding headers |
+| `CLIENT_IP_HEADER` | Forwarding header to trust from `TRUSTED_PROXIES` (`cf-connecting-ip`, `x-forwarded-for`, `x-real-ip`, `none`) |
 | `RUST_LOG` | Log filter level |
 
 ## Development

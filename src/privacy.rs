@@ -165,28 +165,60 @@ pub async fn update_dbip_database(path: &str, resolver: &GeoIpResolver) -> anyho
   Ok(())
 }
 
-pub fn extract_client_ip(headers: &HeaderMap) -> Option<IpAddr> {
-  if let Some(ip) = headers
-    .get("cf-connecting-ip")
-    .and_then(|v| v.to_str().ok())
-    .and_then(|s| s.trim().parse::<IpAddr>().ok())
-  {
-    return Some(ip);
+pub struct PeerIp(pub Option<IpAddr>);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for PeerIp {
+  type Rejection = std::convert::Infallible;
+
+  async fn from_request_parts(
+    parts: &mut axum::http::request::Parts,
+    _state: &S,
+  ) -> Result<Self, Self::Rejection> {
+    let ip = parts
+      .extensions
+      .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+      .map(|ci| ci.0.ip());
+    Ok(PeerIp(ip))
+  }
+}
+
+pub fn extract_client_ip(
+  headers: &HeaderMap,
+  peer_ip: Option<IpAddr>,
+  config: &crate::config::Config,
+) -> Option<IpAddr> {
+  let effective_peer = peer_ip.unwrap_or(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+  let is_trusted_proxy = config
+    .trusted_proxies
+    .iter()
+    .any(|net| net.contains(effective_peer));
+
+  if !is_trusted_proxy {
+    return peer_ip;
   }
 
-  if let Some(ip) = headers
-    .get("x-forwarded-for")
-    .and_then(|v| v.to_str().ok())
-    .and_then(|s| s.split(',').next())
-    .and_then(|s| s.trim().parse::<IpAddr>().ok())
-  {
-    return Some(ip);
+  match config.client_ip_header {
+    crate::config::ClientIpHeader::CfConnectingIp => headers
+      .get("cf-connecting-ip")
+      .and_then(|v| v.to_str().ok())
+      .and_then(|s| s.trim().parse::<IpAddr>().ok())
+      .or(peer_ip),
+    crate::config::ClientIpHeader::XForwardedFor => headers
+      .get("x-forwarded-for")
+      .and_then(|v| v.to_str().ok())
+      .and_then(|s| {
+        s.rsplit(',')
+          .filter_map(|part| part.trim().parse::<IpAddr>().ok())
+          .find(|ip| !config.trusted_proxies.iter().any(|net| net.contains(*ip)))
+      })
+      .or(peer_ip),
+    crate::config::ClientIpHeader::XRealIp => headers
+      .get("x-real-ip")
+      .and_then(|v| v.to_str().ok())
+      .and_then(|s| s.trim().parse::<IpAddr>().ok())
+      .or(peer_ip),
+    crate::config::ClientIpHeader::None => peer_ip,
   }
-
-  headers
-    .get("x-real-ip")
-    .and_then(|v| v.to_str().ok())
-    .and_then(|s| s.trim().parse::<IpAddr>().ok())
 }
 
 pub fn format_ignorable_ip(ip: IpAddr) -> String {

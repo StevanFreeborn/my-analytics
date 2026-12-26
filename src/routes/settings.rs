@@ -15,7 +15,7 @@ use crate::{
   auth::{AuthUser, delete_user_sessions_except, hash_password, verify_password},
   error::AppError,
   mfa::{generate_qr_data_uri, generate_totp_secret, replace_recovery_codes, verify_totp_code},
-  privacy::{extract_client_ip, format_ignorable_ip, hash_api_key, parse_ip_or_cidr},
+  privacy::{PeerIp, extract_client_ip, format_ignorable_ip, hash_api_key, parse_ip_or_cidr},
 };
 
 #[derive(Debug, sqlx::FromRow)]
@@ -121,9 +121,10 @@ async fn render_settings(
 async fn settings_page(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
-  let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
+  let current_ip = extract_client_ip(&headers, peer_ip, &state.config).map(format_ignorable_ip);
   render_settings(
     &state,
     &auth.user_id,
@@ -182,6 +183,7 @@ struct CreateApiKeyForm {
 async fn create_api_key(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Form(form): Form<CreateApiKeyForm>,
 ) -> Result<Html<String>, AppError> {
@@ -207,7 +209,7 @@ async fn create_api_key(
   .execute(&state.db.pool)
   .await?;
 
-  let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
+  let current_ip = extract_client_ip(&headers, peer_ip, &state.config).map(format_ignorable_ip);
   render_settings(
     &state,
     &auth.user_id,
@@ -282,6 +284,7 @@ async fn delete_ignored_ip(
 async fn mfa_setup_start(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
   let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
@@ -298,7 +301,7 @@ async fn mfa_setup_start(
     .execute(&state.db.pool)
     .await?;
 
-  let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
+  let current_ip = extract_client_ip(&headers, peer_ip, &state.config).map(format_ignorable_ip);
   render_settings(
     &state,
     &auth.user_id,
@@ -320,6 +323,7 @@ struct MfaConfirmForm {
 async fn mfa_setup_confirm(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Form(form): Form<MfaConfirmForm>,
 ) -> Result<Html<String>, AppError> {
@@ -346,7 +350,7 @@ async fn mfa_setup_confirm(
 
   let codes = replace_recovery_codes(&state.db.pool, &auth.user_id).await?;
   delete_user_sessions_except(&state.db.pool, &auth.user_id, Some(&auth.session_id)).await?;
-  let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
+  let current_ip = extract_client_ip(&headers, peer_ip, &state.config).map(format_ignorable_ip);
 
   render_settings(
     &state,
@@ -371,6 +375,7 @@ struct PasswordConfirmForm {
 async fn mfa_regenerate_recovery_codes(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Form(form): Form<PasswordConfirmForm>,
 ) -> Result<Html<String>, AppError> {
@@ -384,7 +389,7 @@ async fn mfa_regenerate_recovery_codes(
   }
 
   let codes = replace_recovery_codes(&state.db.pool, &auth.user_id).await?;
-  let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
+  let current_ip = extract_client_ip(&headers, peer_ip, &state.config).map(format_ignorable_ip);
 
   render_settings(
     &state,

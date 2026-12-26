@@ -1,5 +1,25 @@
 use std::env;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClientIpHeader {
+  CfConnectingIp,
+  XForwardedFor,
+  XRealIp,
+  None,
+}
+
+impl ClientIpHeader {
+  pub fn parse(val: &str) -> Self {
+    match val.trim().to_ascii_lowercase().as_str() {
+      "cf-connecting-ip" => Self::CfConnectingIp,
+      "x-forwarded-for" => Self::XForwardedFor,
+      "x-real-ip" => Self::XRealIp,
+      "none" => Self::None,
+      _ => Self::XForwardedFor,
+    }
+  }
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
   pub database_url: String,
@@ -13,6 +33,8 @@ pub struct Config {
   pub data_retention_days: Option<u32>,
   pub ignore_ips: Vec<String>,
   pub cookie_secure: bool,
+  pub trusted_proxies: Vec<ipnetwork::IpNetwork>,
+  pub client_ip_header: ClientIpHeader,
 }
 
 impl Config {
@@ -46,6 +68,16 @@ impl Config {
       cookie_secure: env::var("COOKIE_SECURE")
         .map(|v| !matches!(v.to_ascii_lowercase().as_str(), "0" | "false" | "no"))
         .unwrap_or(true),
+      trusted_proxies: env::var("TRUSTED_PROXIES")
+        .map(|v| {
+          v.split(',')
+            .filter_map(|s| crate::privacy::parse_ip_or_cidr(s))
+            .collect()
+        })
+        .unwrap_or_default(),
+      client_ip_header: env::var("CLIENT_IP_HEADER")
+        .map(|v| ClientIpHeader::parse(&v))
+        .unwrap_or(ClientIpHeader::XForwardedFor),
     }
   }
 }
