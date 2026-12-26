@@ -101,32 +101,38 @@ pub fn hash_recovery_code(code: &str) -> String {
   digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub async fn replace_recovery_codes(
-  pool: &SqlitePool,
+pub async fn replace_recovery_codes_tx(
+  tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
   user_id: &str,
 ) -> Result<Vec<String>, sqlx::Error> {
   sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
     .bind(user_id)
-    .execute(pool)
+    .execute(&mut **tx)
     .await?;
 
   let codes = generate_recovery_codes(RECOVERY_CODE_COUNT);
   let now = Utc::now().to_rfc3339();
 
-  for code in &codes {
-    let id = Uuid::new_v4().to_string();
-    let hash = hash_recovery_code(code);
-    sqlx::query(
-      "INSERT INTO recovery_codes (id, user_id, code_hash, created_at) VALUES (?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(user_id)
-    .bind(&hash)
-    .bind(&now)
-    .execute(pool)
-    .await?;
-  }
+  let mut qb: sqlx::QueryBuilder<sqlx::Sqlite> =
+    sqlx::QueryBuilder::new("INSERT INTO recovery_codes (id, user_id, code_hash, created_at) ");
+  qb.push_values(&codes, |mut b, code| {
+    b.push_bind(Uuid::new_v4().to_string())
+      .push_bind(user_id)
+      .push_bind(hash_recovery_code(code))
+      .push_bind(&now);
+  });
+  qb.build().execute(&mut **tx).await?;
 
+  Ok(codes)
+}
+
+pub async fn replace_recovery_codes(
+  pool: &SqlitePool,
+  user_id: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+  let mut tx = pool.begin().await?;
+  let codes = replace_recovery_codes_tx(&mut tx, user_id).await?;
+  tx.commit().await?;
   Ok(codes)
 }
 
@@ -152,9 +158,11 @@ pub async fn consume_recovery_code(
 }
 
 pub async fn reset_mfa_for_user(pool: &SqlitePool, username: &str) -> Result<bool, sqlx::Error> {
+  let mut tx = pool.begin().await?;
+
   let user_id: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE username = ?")
     .bind(username)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
 
   let Some(user_id) = user_id else {
@@ -165,18 +173,20 @@ pub async fn reset_mfa_for_user(pool: &SqlitePool, username: &str) -> Result<boo
     "UPDATE users SET totp_secret = NULL, pending_totp_secret = NULL, mfa_enabled = 0, totp_last_step = NULL WHERE id = ?",
   )
   .bind(&user_id)
-  .execute(pool)
+  .execute(&mut *tx)
   .await?;
 
   sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
     .bind(&user_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
 
   sqlx::query("DELETE FROM sessions WHERE user_id = ?")
     .bind(&user_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+
+  tx.commit().await?;
 
   Ok(true)
 }
