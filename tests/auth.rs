@@ -295,3 +295,60 @@ async fn cross_site_fetch_or_origin_is_rejected() {
     .unwrap();
   assert_eq!(res.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn responses_include_security_headers_and_sri_without_inline_scripts() {
+  let app = common::test_app().await;
+
+  let login_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri("/login")
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(login_res.status(), StatusCode::OK);
+  assert_eq!(login_res.headers().get("x-frame-options").unwrap(), "DENY");
+  assert_eq!(
+    login_res.headers().get("x-content-type-options").unwrap(),
+    "nosniff"
+  );
+  assert_eq!(
+    login_res.headers().get("referrer-policy").unwrap(),
+    "strict-origin-when-cross-origin"
+  );
+  let csp = login_res
+    .headers()
+    .get("content-security-policy")
+    .expect("expected CSP header")
+    .to_str()
+    .unwrap();
+  assert!(csp.contains("frame-ancestors 'none'"));
+  assert!(csp.contains("default-src 'self'"));
+
+  let cookie = common::login_cookie(&app).await;
+  let dash_res = app
+    .oneshot(
+      Request::builder()
+        .uri("/")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(dash_res.status(), StatusCode::OK);
+  let html = String::from_utf8(
+    http_body_util::BodyExt::collect(dash_res.into_body())
+      .await
+      .unwrap()
+      .to_bytes()
+      .to_vec(),
+  )
+  .unwrap();
+  assert!(html.contains("integrity=\"sha384-"));
+  assert!(!html.contains("<script>"));
+}

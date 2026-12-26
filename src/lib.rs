@@ -87,6 +87,44 @@ pub fn build_app(state: AppState) -> Router {
     .merge(public)
     .merge(api)
     .merge(protected)
+    .layer(middleware::from_fn_with_state(
+      state.clone(),
+      security_headers,
+    ))
     .layer(TraceLayer::new_for_http())
     .with_state(state)
+}
+
+async fn security_headers(
+  axum::extract::State(state): axum::extract::State<AppState>,
+  request: axum::extract::Request,
+  next: middleware::Next,
+) -> axum::response::Response {
+  let mut response = next.run(request).await;
+  let headers = response.headers_mut();
+  headers.insert(
+    axum::http::HeaderName::from_static("x-frame-options"),
+    axum::http::HeaderValue::from_static("DENY"),
+  );
+  headers.insert(
+    axum::http::HeaderName::from_static("x-content-type-options"),
+    axum::http::HeaderValue::from_static("nosniff"),
+  );
+  headers.insert(
+    axum::http::HeaderName::from_static("referrer-policy"),
+    axum::http::HeaderValue::from_static("strict-origin-when-cross-origin"),
+  );
+  headers.insert(
+    axum::http::HeaderName::from_static("content-security-policy"),
+    axum::http::HeaderValue::from_static(
+      "default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+    ),
+  );
+  if state.config.cookie_secure {
+    headers.insert(
+      axum::http::HeaderName::from_static("strict-transport-security"),
+      axum::http::HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+    );
+  }
+  response
 }
