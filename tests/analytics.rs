@@ -326,3 +326,31 @@ async fn filter_links_url_encode_special_characters() {
   assert!(html.contains("path=/x%26site%3Dother%26range%3D12m"));
   assert!(!html.contains("&site=other"));
 }
+
+#[tokio::test]
+async fn breakdown_query_uses_covering_analytics_index() {
+  let (_app, state) = common::test_app_with_state().await;
+
+  let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+    "EXPLAIN QUERY PLAN \
+     SELECT COALESCE(NULLIF(path, ''), '(unknown)') AS label, \
+            COUNT(*) AS count, \
+            COUNT(DISTINCT COALESCE(visitor_day_hash, CASE WHEN is_unique_visitor = 1 THEN id ELSE NULL END)) AS visitors \
+     FROM pageviews \
+     WHERE site_id = 'default' AND timestamp >= '2026-01-01 00:00:00' AND timestamp <= '2026-12-31 23:59:59' \
+     GROUP BY label ORDER BY count DESC LIMIT 20",
+  )
+  .fetch_all(&state.db.pool)
+  .await
+  .unwrap();
+
+  let joined = plan
+    .iter()
+    .map(|(_, _, _, detail)| detail.as_str())
+    .collect::<Vec<_>>()
+    .join(" | ");
+  assert!(
+    joined.contains("COVERING INDEX idx_pageviews_analytics_covering"),
+    "expected covering index in plan, got: {joined}"
+  );
+}
