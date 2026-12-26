@@ -13,15 +13,20 @@ use sha2::{Digest, Sha256};
 use tracing::{info, warn};
 use uuid::Uuid;
 
+const DEFAULT_MAX_SEEN_VISITORS: usize = 5_000_000;
+const DEFAULT_MAX_RATE_LIMIT_BUCKETS: usize = 100_000;
+
 struct DailyState {
   date: NaiveDate,
   salt: String,
   seen: HashSet<[u8; 32]>,
+  cap_warned: bool,
 }
 
 /// Privacy-preserving, cookieless unique visitor tracker.
-/// Uses a daily-rotating random salt in memory; raw IPs and hashes are never persisted.
+/// Uses a daily-rotating random salt in memory; raw IPs are never persisted.
 pub struct VisitorTracker {
+  max_seen: usize,
   state: Mutex<DailyState>,
 }
 
@@ -33,11 +38,17 @@ impl Default for VisitorTracker {
 
 impl VisitorTracker {
   pub fn new() -> Self {
+    Self::with_max_seen(DEFAULT_MAX_SEEN_VISITORS)
+  }
+
+  pub fn with_max_seen(max_seen: usize) -> Self {
     Self {
+      max_seen,
       state: Mutex::new(DailyState {
         date: Utc::now().date_naive(),
         salt: Uuid::new_v4().to_string(),
         seen: HashSet::new(),
+        cap_warned: false,
       }),
     }
   }
@@ -51,6 +62,7 @@ impl VisitorTracker {
       guard.date = today;
       guard.salt = Uuid::new_v4().to_string();
       guard.seen.clear();
+      guard.cap_warned = false;
     }
 
     let mut hasher = Sha256::new();
@@ -63,9 +75,24 @@ impl VisitorTracker {
     hasher.update(user_agent.as_bytes());
     let digest: [u8; 32] = hasher.finalize().into();
 
-    let is_unique = guard.seen.insert(digest);
     let hex_hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    (is_unique, hex_hash)
+    if guard.seen.contains(&digest) {
+      return (false, hex_hash);
+    }
+
+    if guard.seen.len() >= self.max_seen {
+      if !guard.cap_warned {
+        warn!(
+          "VisitorTracker reached daily seen cap ({}); treating additional visitors as non-unique until rollover",
+          self.max_seen
+        );
+        guard.cap_warned = true;
+      }
+      return (false, hex_hash);
+    }
+
+    guard.seen.insert(digest);
+    (true, hex_hash)
   }
 
   /// Returns `true` if this visitor has not been seen today for `site_id`.
@@ -321,14 +348,20 @@ pub fn hash_api_key(token: &str) -> String {
 pub struct RateLimiter {
   max_requests: u32,
   window: Duration,
+  max_entries: usize,
   buckets: Mutex<HashMap<String, (u32, Instant)>>,
 }
 
 impl RateLimiter {
   pub fn new(max_requests: u32, window: Duration) -> Self {
+    Self::with_max_entries(max_requests, window, DEFAULT_MAX_RATE_LIMIT_BUCKETS)
+  }
+
+  pub fn with_max_entries(max_requests: u32, window: Duration, max_entries: usize) -> Self {
     Self {
       max_requests,
       window,
+      max_entries,
       buckets: Mutex::new(HashMap::new()),
     }
   }
@@ -336,6 +369,14 @@ impl RateLimiter {
   pub fn allow(&self, key: &str) -> bool {
     let now = Instant::now();
     let mut guard = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+
+    if !guard.contains_key(key) && guard.len() >= self.max_entries {
+      guard.retain(|_, (_, start)| now.duration_since(*start) < self.window);
+      if guard.len() >= self.max_entries {
+        return false;
+      }
+    }
+
     let entry = guard.entry(key.to_string()).or_insert((0, now));
 
     if now.duration_since(entry.1) >= self.window {
@@ -370,5 +411,29 @@ impl RateLimiter {
   pub fn reset(&self, key: &str) {
     let mut guard = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
     guard.remove(key);
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn rate_limiter_fails_closed_at_cap_and_evicts_expired() {
+    let limiter = RateLimiter::with_max_entries(5, Duration::from_millis(20), 2);
+    assert!(limiter.allow("ip-1"));
+    assert!(limiter.allow("ip-2"));
+    assert!(!limiter.allow("ip-3"));
+
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(limiter.allow("ip-3"));
+  }
+
+  #[test]
+  fn visitor_tracker_caps_seen_set() {
+    let tracker = VisitorTracker::with_max_seen(2);
+    assert!(tracker.track("default", "1.1.1.1", "ua").0);
+    assert!(tracker.track("default", "1.1.1.2", "ua").0);
+    assert!(!tracker.track("default", "1.1.1.3", "ua").0);
   }
 }
