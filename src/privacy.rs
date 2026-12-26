@@ -181,20 +181,34 @@ pub fn should_refresh_geoip(path: &str, max_age_days: u64) -> bool {
   age >= Duration::from_secs(max_age_days * 86_400)
 }
 
+const MAX_GEOIP_DECOMPRESSED_BYTES: u64 = 200 * 1024 * 1024;
+
+pub fn decompress_gzip_bounded(compressed: &[u8], max_bytes: u64) -> anyhow::Result<Vec<u8>> {
+  let decoder = flate2::read::GzDecoder::new(compressed);
+  let mut out = Vec::new();
+  decoder.take(max_bytes + 1).read_to_end(&mut out)?;
+  if out.len() as u64 > max_bytes {
+    anyhow::bail!("Decompressed GeoIP archive exceeds {} bytes", max_bytes);
+  }
+  Ok(out)
+}
+
 pub async fn update_dbip_database(path: &str, resolver: &GeoIpResolver) -> anyhow::Result<()> {
   let url = dbip_download_url(Utc::now().date_naive());
   info!("Downloading DB-IP Country Lite database from {}", url);
 
-  let compressed = reqwest::get(&url)
+  let client = reqwest::Client::builder()
+    .timeout(Duration::from_secs(60))
+    .build()?;
+  let compressed = client
+    .get(&url)
+    .send()
     .await?
     .error_for_status()?
     .bytes()
     .await?;
-  let decompressed = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
-    let mut decoder = flate2::read::GzDecoder::new(&compressed[..]);
-    let mut out = Vec::new();
-    decoder.read_to_end(&mut out)?;
-    Ok(out)
+  let decompressed = tokio::task::spawn_blocking(move || {
+    decompress_gzip_bounded(&compressed[..], MAX_GEOIP_DECOMPRESSED_BYTES)
   })
   .await??;
 
@@ -207,11 +221,13 @@ pub async fn update_dbip_database(path: &str, resolver: &GeoIpResolver) -> anyho
 
   let tmp_path = format!("{path}.tmp");
   tokio::fs::write(&tmp_path, &decompressed).await?;
+
+  let tmp_for_check = tmp_path.clone();
+  let reader =
+    tokio::task::spawn_blocking(move || maxminddb::Reader::open_readfile(&tmp_for_check)).await??;
+
   tokio::fs::rename(&tmp_path, path).await?;
 
-  let path_owned = path.to_string();
-  let reader =
-    tokio::task::spawn_blocking(move || maxminddb::Reader::open_readfile(&path_owned)).await??;
   {
     let mut guard = resolver.reader.write().unwrap_or_else(|e| e.into_inner());
     *guard = Some(reader);
@@ -456,5 +472,16 @@ mod tests {
     assert!(tracker.track("default", "1.1.1.1", "ua").0);
     assert!(tracker.track("default", "1.1.1.2", "ua").0);
     assert!(!tracker.track("default", "1.1.1.3", "ua").0);
+  }
+
+  #[test]
+  fn decompress_gzip_bounded_rejects_oversize_payload() {
+    use std::io::Write;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&vec![b'a'; 1024]).unwrap();
+    let gz = encoder.finish().unwrap();
+
+    assert!(decompress_gzip_bounded(&gz, 2048).is_ok());
+    assert!(decompress_gzip_bounded(&gz, 512).is_err());
   }
 }
