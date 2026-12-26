@@ -80,13 +80,20 @@ pub fn verify_totp_code_with_step(
 }
 
 pub fn generate_recovery_codes(count: usize) -> Vec<String> {
+  use argon2::password_hash::rand_core::{OsRng, RngCore};
+  const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
   (0..count)
     .map(|_| {
-      let raw = Uuid::new_v4()
-        .to_string()
-        .replace('-', "")
-        .to_ascii_uppercase();
-      format!("{}-{}", &raw[0..4], &raw[4..8])
+      let mut bytes = [0u8; 10];
+      OsRng.fill_bytes(&mut bytes);
+      let chars: Vec<char> = bytes
+        .iter()
+        .map(|b| ALPHABET[(b & 0x1f) as usize] as char)
+        .collect();
+      let left: String = chars[0..5].iter().collect();
+      let right: String = chars[5..10].iter().collect();
+      format!("{left}-{right}")
     })
     .collect()
 }
