@@ -180,9 +180,13 @@ pub async fn update_dbip_database(path: &str, resolver: &GeoIpResolver) -> anyho
     .error_for_status()?
     .bytes()
     .await?;
-  let mut decoder = flate2::read::GzDecoder::new(&compressed[..]);
-  let mut decompressed = Vec::new();
-  decoder.read_to_end(&mut decompressed)?;
+  let decompressed = tokio::task::spawn_blocking(move || -> anyhow::Result<Vec<u8>> {
+    let mut decoder = flate2::read::GzDecoder::new(&compressed[..]);
+    let mut out = Vec::new();
+    decoder.read_to_end(&mut out)?;
+    Ok(out)
+  })
+  .await??;
 
   let target = Path::new(path);
   if let Some(parent) = target.parent()
@@ -195,7 +199,14 @@ pub async fn update_dbip_database(path: &str, resolver: &GeoIpResolver) -> anyho
   tokio::fs::write(&tmp_path, &decompressed).await?;
   tokio::fs::rename(&tmp_path, path).await?;
 
-  resolver.reload_from_path(path)?;
+  let path_owned = path.to_string();
+  let reader =
+    tokio::task::spawn_blocking(move || maxminddb::Reader::open_readfile(&path_owned)).await??;
+  {
+    let mut guard = resolver.reader.write().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(reader);
+  }
+  info!("Reloaded GeoIP database from '{}'", path);
   Ok(())
 }
 

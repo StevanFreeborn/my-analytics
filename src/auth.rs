@@ -69,6 +69,18 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
     .is_ok()
 }
 
+pub async fn hash_password_async(password: String) -> anyhow::Result<String> {
+  tokio::task::spawn_blocking(move || hash_password(&password))
+    .await
+    .map_err(|e| anyhow::anyhow!("Password hashing task failed: {e}"))?
+}
+
+pub async fn verify_password_async(password: String, hash: String) -> bool {
+  tokio::task::spawn_blocking(move || verify_password(&password, &hash))
+    .await
+    .unwrap_or(false)
+}
+
 pub fn generate_session_id() -> String {
   let mut bytes = [0u8; 32];
   OsRng.fill_bytes(&mut bytes);

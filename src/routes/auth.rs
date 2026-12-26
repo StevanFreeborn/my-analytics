@@ -16,7 +16,7 @@ use crate::{
   auth::{
     CookieKey, CsrfToken, PENDING_MFA_COOKIE, SESSION_COOKIE, create_session, delete_session,
     make_pending_mfa_cookie, make_session_cookie, parse_pending_mfa_value,
-    remove_pending_mfa_cookie, remove_session_cookie, resolve_session, verify_password,
+    remove_pending_mfa_cookie, remove_session_cookie, resolve_session, verify_password_async,
   },
   error::AppError,
   mfa::{consume_recovery_code, verify_totp_code_with_step},
@@ -84,7 +84,9 @@ async fn login_submit(
       .await?;
 
   let valid = match row {
-    Some((user_id, hash, mfa_enabled)) if verify_password(&form.password, &hash) => {
+    Some((user_id, hash, mfa_enabled))
+      if verify_password_async(form.password.clone(), hash.clone()).await =>
+    {
       Some((user_id, mfa_enabled != 0))
     }
     _ => None,
