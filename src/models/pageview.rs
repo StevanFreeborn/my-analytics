@@ -80,6 +80,7 @@ pub struct Pageview {
   pub screen_width: Option<i64>,
   pub screen_height: Option<i64>,
   pub is_unique_visitor: i64,
+  pub visitor_day_hash: Option<String>,
   pub duration_ms: Option<i64>,
   pub scroll_depth: Option<i64>,
   pub timestamp: String,
@@ -92,6 +93,7 @@ impl Pageview {
     header_ua: Option<&str>,
     country: Option<String>,
     is_unique: bool,
+    visitor_day_hash: Option<String>,
   ) -> Self {
     let parsed_url = url::Url::parse(&payload.url).ok();
     let path = parsed_url
@@ -156,6 +158,7 @@ impl Pageview {
       screen_width: payload.screen_width,
       screen_height: payload.screen_height,
       is_unique_visitor: if is_unique { 1 } else { 0 },
+      visitor_day_hash,
       duration_ms: clamp_duration_ms(payload.duration_ms),
       scroll_depth: clamp_scroll_depth(payload.scroll_depth),
       timestamp: Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),

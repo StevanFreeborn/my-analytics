@@ -65,12 +65,16 @@ async fn ingest_pageview(
     return Err(AppError::BadRequest("Invalid URL".to_string()));
   }
 
-  let is_unique = state
-    .visitor_tracker
-    .is_unique_today(site_id, &ip_str, effective_ua);
+  let (is_unique, visitor_day_hash) = state.visitor_tracker.track(site_id, &ip_str, effective_ua);
   let country = client_ip.and_then(|ip| state.geoip.lookup_country(ip));
 
-  let pv = Pageview::from_payload(payload, header_ua, country, is_unique);
+  let pv = Pageview::from_payload(
+    payload,
+    header_ua,
+    country,
+    is_unique,
+    Some(visitor_day_hash),
+  );
   let id = pv.id.clone();
 
   insert_pageview(&state, &pv).await?;
@@ -197,10 +201,10 @@ async fn pixel(
   {
     let site_id = q.s.as_deref().unwrap_or("default");
     if site_exists(&state, site_id).await.unwrap_or(false) {
-      let is_unique =
+      let (is_unique, visitor_day_hash) =
         state
           .visitor_tracker
-          .is_unique_today(site_id, &ip_str, header_ua.unwrap_or(""));
+          .track(site_id, &ip_str, header_ua.unwrap_or(""));
       let country = client_ip.and_then(|ip| state.geoip.lookup_country(ip));
 
       let payload = PageviewPayload {
@@ -220,7 +224,13 @@ async fn pixel(
         utm_term: None,
       };
 
-      let pv = Pageview::from_payload(payload, header_ua, country, is_unique);
+      let pv = Pageview::from_payload(
+        payload,
+        header_ua,
+        country,
+        is_unique,
+        Some(visitor_day_hash),
+      );
       let _ = insert_pageview(&state, &pv).await;
     }
   }
@@ -272,8 +282,8 @@ async fn insert_pageview(state: &AppState, pv: &Pageview) -> Result<(), sqlx::Er
     "INSERT INTO pageviews \
      (id, site_id, url, path, referrer, utm_source, utm_medium, utm_campaign, utm_content, utm_term, \
       user_agent, device_type, browser, os, country, timezone, screen_width, screen_height, \
-      is_unique_visitor, duration_ms, scroll_depth, timestamp, exit_page) \
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      is_unique_visitor, visitor_day_hash, duration_ms, scroll_depth, timestamp, exit_page) \
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   )
   .bind(&pv.id)
   .bind(&pv.site_id)
@@ -294,6 +304,7 @@ async fn insert_pageview(state: &AppState, pv: &Pageview) -> Result<(), sqlx::Er
   .bind(pv.screen_width)
   .bind(pv.screen_height)
   .bind(pv.is_unique_visitor)
+  .bind(&pv.visitor_day_hash)
   .bind(pv.duration_ms)
   .bind(pv.scroll_depth)
   .bind(&pv.timestamp)

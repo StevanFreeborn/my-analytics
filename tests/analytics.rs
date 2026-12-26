@@ -178,3 +178,108 @@ async fn retention_pruning_deletes_old_rows_only() {
     .unwrap();
   assert_eq!(remaining, 1);
 }
+
+#[tokio::test]
+async fn bounce_rate_filtered_visitors_and_active_visitors_are_accurate() {
+  let (app, state) = common::test_app_with_state().await;
+
+  let first_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .header("x-forwarded-for", "203.0.113.50")
+        .body(Body::from(
+          json!({ "site_id": "default", "url": "https://example.com/" }).to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  let first_body: serde_json::Value =
+    serde_json::from_slice(&first_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+  let first_id = first_body["id"].as_str().unwrap();
+
+  let _ = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview/update")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-forwarded-for", "203.0.113.50")
+        .body(Body::from(
+          json!({ "id": first_id, "duration_ms": 5000, "scroll_depth": 50 }).to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+
+  let _ = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .header("x-forwarded-for", "203.0.113.50")
+        .body(Body::from(
+          json!({ "site_id": "default", "url": "https://example.com/pricing" }).to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+
+  let _ = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Chrome/125.0")
+        .header("x-forwarded-for", "203.0.113.51")
+        .body(Body::from(
+          json!({ "site_id": "default", "url": "https://example.com/about" }).to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+
+  let base_filter = my_analytics::analytics::metrics::QueryFilter {
+    site_id: "default".to_string(),
+    start: "2000-01-01 00:00:00".to_string(),
+    end: "2099-12-31 23:59:59".to_string(),
+    hourly: false,
+    path: None,
+    referrer: None,
+    country: None,
+    device: None,
+    utm_source: None,
+  };
+  let all = my_analytics::analytics::metrics::get_core_metrics(&state.db.pool, &base_filter)
+    .await
+    .unwrap();
+  assert_eq!(all.pageviews, 3);
+  assert_eq!(all.visitors, 2);
+  assert_eq!(all.bounce_rate, 50.0);
+  assert_eq!(all.active_visitors, 2);
+
+  let pricing_filter = my_analytics::analytics::metrics::QueryFilter {
+    path: Some("/pricing".to_string()),
+    ..base_filter.clone()
+  };
+  let pricing = my_analytics::analytics::metrics::get_core_metrics(&state.db.pool, &pricing_filter)
+    .await
+    .unwrap();
+  assert_eq!(pricing.pageviews, 1);
+  assert_eq!(pricing.visitors, 1);
+  assert_eq!(pricing.active_visitors, 1);
+}
