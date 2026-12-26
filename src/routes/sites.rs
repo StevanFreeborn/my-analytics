@@ -102,6 +102,8 @@ async fn add_site(
     .execute(&state.db.pool)
     .await?;
 
+  state.ingest_cache.invalidate_sites();
+
   Ok(Redirect::to("/sites"))
 }
 
@@ -149,6 +151,8 @@ async fn delete_site(
     .await?;
 
   tx.commit().await?;
+
+  state.ingest_cache.invalidate_sites();
 
   Ok(Redirect::to("/sites"))
 }

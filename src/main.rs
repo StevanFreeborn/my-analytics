@@ -96,6 +96,7 @@ async fn run_server(
       Duration::from_secs(30),
       256,
     ),
+    ingest_cache: my_analytics::IngestCache::new(),
   });
 
   let session_pool = state.db.pool.clone();

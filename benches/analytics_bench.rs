@@ -57,6 +57,7 @@ async fn bench_state() -> AppState {
       Duration::from_secs(30),
       256,
     ),
+    ingest_cache: my_analytics::IngestCache::new(),
   })
 }
 
