@@ -12,7 +12,6 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
   let (app, state) = common::test_app_with_state().await;
   let cookie = common::login_cookie(&app).await;
 
-  // 1. Start MFA setup -> returns QR code + secret
   let setup_res = app
     .clone()
     .oneshot(
@@ -39,14 +38,12 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
   .replace("&#x2f;", "/");
   assert!(setup_html.contains("data:image/png;base64,"));
 
-  // Fetch pending secret from DB and generate a valid current TOTP code
   let secret: String = sqlx::query_scalar("SELECT totp_secret FROM users WHERE username = 'admin'")
     .fetch_one(&state.db.pool)
     .await
     .unwrap();
   let code = my_analytics::mfa::generate_current_code("admin", &secret).unwrap();
 
-  // 2. Confirm MFA setup with valid TOTP code -> returns 8 recovery codes
   let confirm_res = app
     .clone()
     .oneshot(
@@ -78,7 +75,6 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
     .unwrap();
   assert_eq!(recovery_count, 8);
 
-  // Extract first XXXX-XXXX recovery code from rendered HTML
   let recovery_code = confirm_html
     .split("<code>")
     .skip(1)
@@ -87,7 +83,6 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
     .expect("expected XXXX-XXXX recovery code in response")
     .to_string();
 
-  // 3. Logging in now redirects to /login/mfa with pending cookie (not / directly)
   let login_res = app
     .clone()
     .oneshot(
@@ -117,7 +112,6 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
     .unwrap()
     .to_string();
 
-  // 4. Invalid TOTP code is rejected with 401
   let bad_mfa = app
     .clone()
     .oneshot(
@@ -134,7 +128,6 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
     .unwrap();
   assert_eq!(bad_mfa.status(), StatusCode::UNAUTHORIZED);
 
-  // 5. Valid recovery code succeeds and grants session cookie
   let ok_recovery = app
     .clone()
     .oneshot(
@@ -152,7 +145,6 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
   assert_eq!(ok_recovery.status(), StatusCode::SEE_OTHER);
   assert_eq!(ok_recovery.headers().get(header::LOCATION).unwrap(), "/");
 
-  // 6. Reusing the same recovery code fails (single-use)
   let reuse_res = app
     .clone()
     .oneshot(
@@ -169,7 +161,6 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
     .unwrap();
   assert_eq!(reuse_res.status(), StatusCode::UNAUTHORIZED);
 
-  // 7. Disable MFA requires current password
   let disable_res = app
     .oneshot(
       Request::builder()
