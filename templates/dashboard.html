@@ -1,8 +1,18 @@
 {% extends "base.html" %}
 {% block title %}My Analytics - Dashboard{% endblock %}
 {% block head %}
-    <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script
+      src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"
+      integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+"
+      crossorigin="anonymous"
+      defer
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"
+      integrity="sha384-e6nUZLBkQ86NJ6TVVKAeSaK8jWa3NhkYWZFomE39AvDbQWeie9PlQqM3pmYW5d1g"
+      crossorigin="anonymous"
+      defer
+    ></script>
 {% endblock %}
 {% block body %}
     <header class="topbar">
@@ -23,13 +33,13 @@
     <main class="container">
       <section class="toolbar">
         <form method="get" action="/" class="toolbar-group">
-          <select id="site" name="site" aria-label="Site" onchange="this.form.submit()">
+          <select id="site" name="site" aria-label="Site" data-auto-submit="true">
             {% for s in sites %}
             <option value="{{ s.id }}" {% if s.id == selected_site %}selected{% endif %}>{{ s.domain }}</option>
             {% endfor %}
           </select>
 
-          <select id="range" name="range" aria-label="Date range" onchange="this.form.submit()">
+          <select id="range" name="range" aria-label="Date range" data-auto-submit="true">
             <option value="today" {% if range == "today" %}selected{% endif %}>Today</option>
             <option value="7d" {% if range == "7d" %}selected{% endif %}>Last 7 days</option>
             <option value="30d" {% if range == "30d" %}selected{% endif %}>Last 30 days</option>
