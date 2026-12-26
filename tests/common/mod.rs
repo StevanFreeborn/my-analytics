@@ -62,6 +62,7 @@ pub async fn test_app_with_state() -> (Router, AppState) {
       Duration::from_secs(30),
       256,
     ),
+    ingest_cache: my_analytics::IngestCache::new(),
   });
 
   (build_app(state.clone()), state)

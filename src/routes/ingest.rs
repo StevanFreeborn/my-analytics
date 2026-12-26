@@ -17,7 +17,7 @@ use crate::{
       is_valid_http_url,
     },
   },
-  privacy::{PeerIp, extract_client_ip, ip_matches_rule, is_bot},
+  privacy::{PeerIp, extract_client_ip, is_bot, parse_ip_or_cidr},
 };
 
 pub fn router() -> Router<AppState> {
@@ -255,26 +255,58 @@ async fn is_ignored_ip(state: &AppState, ip: &str) -> Result<bool, sqlx::Error> 
   let Ok(parsed_ip) = ip.parse::<std::net::IpAddr>() else {
     return Ok(false);
   };
-  if state
-    .config
-    .ignore_ips
-    .iter()
-    .any(|rule| ip_matches_rule(parsed_ip, rule))
-  {
-    return Ok(true);
-  }
-  let rules: Vec<String> = sqlx::query_scalar("SELECT ip FROM ignored_ips")
-    .fetch_all(&state.db.pool)
-    .await?;
-  Ok(rules.iter().any(|rule| ip_matches_rule(parsed_ip, rule)))
+
+  let cached = state
+    .ingest_cache
+    .ignored_networks
+    .read()
+    .ok()
+    .and_then(|g| g.clone());
+
+  let networks = if let Some(nets) = cached {
+    nets
+  } else {
+    let db_rules: Vec<String> = sqlx::query_scalar("SELECT ip FROM ignored_ips")
+      .fetch_all(&state.db.pool)
+      .await?;
+    let mut parsed = Vec::with_capacity(state.config.ignore_ips.len() + db_rules.len());
+    for rule in state.config.ignore_ips.iter().chain(db_rules.iter()) {
+      if let Some(net) = parse_ip_or_cidr(rule) {
+        parsed.push(net);
+      }
+    }
+    let arc = std::sync::Arc::new(parsed);
+    if let Ok(mut guard) = state.ingest_cache.ignored_networks.write() {
+      *guard = Some(arc.clone());
+    }
+    arc
+  };
+
+  Ok(networks.iter().any(|net| net.contains(parsed_ip)))
 }
 
 async fn site_exists(state: &AppState, site_id: &str) -> Result<bool, sqlx::Error> {
-  let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sites WHERE id = ?")
-    .bind(site_id)
-    .fetch_one(&state.db.pool)
-    .await?;
-  Ok(count > 0)
+  let cached = state
+    .ingest_cache
+    .site_ids
+    .read()
+    .ok()
+    .and_then(|g| g.clone());
+
+  let sites = if let Some(set) = cached {
+    set
+  } else {
+    let rows: Vec<String> = sqlx::query_scalar("SELECT id FROM sites")
+      .fetch_all(&state.db.pool)
+      .await?;
+    let arc = std::sync::Arc::new(rows.into_iter().collect::<std::collections::HashSet<_>>());
+    if let Ok(mut guard) = state.ingest_cache.site_ids.write() {
+      *guard = Some(arc.clone());
+    }
+    arc
+  };
+
+  Ok(sites.contains(site_id))
 }
 
 async fn insert_pageview(state: &AppState, pv: &Pageview) -> Result<(), sqlx::Error> {

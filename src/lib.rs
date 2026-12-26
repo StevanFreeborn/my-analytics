@@ -10,9 +10,13 @@ pub mod routes;
 pub mod setup;
 pub mod templates;
 
-use std::sync::Arc;
+use std::{
+  collections::HashSet,
+  sync::{Arc, RwLock},
+};
 
 use axum::{Router, middleware};
+use ipnetwork::IpNetwork;
 use tower_http::{
   cors::{Any, CorsLayer},
   trace::TraceLayer,
@@ -27,6 +31,30 @@ use crate::{
 
 pub type AppState = Arc<AppStateInner>;
 
+#[derive(Default)]
+pub struct IngestCache {
+  pub ignored_networks: RwLock<Option<Arc<Vec<IpNetwork>>>>,
+  pub site_ids: RwLock<Option<Arc<HashSet<String>>>>,
+}
+
+impl IngestCache {
+  pub fn new() -> Self {
+    Self::default()
+  }
+
+  pub fn invalidate_ignored_ips(&self) {
+    if let Ok(mut guard) = self.ignored_networks.write() {
+      *guard = None;
+    }
+  }
+
+  pub fn invalidate_sites(&self) {
+    if let Ok(mut guard) = self.site_ids.write() {
+      *guard = None;
+    }
+  }
+}
+
 pub struct AppStateInner {
   pub db: Database,
   pub config: Config,
@@ -40,6 +68,7 @@ pub struct AppStateInner {
   pub ingest_limiter: RateLimiter,
   pub public_dashboard_limiter: RateLimiter,
   pub dashboard_cache: analytics::metrics::DashboardCache,
+  pub ingest_cache: IngestCache,
 }
 
 pub fn build_app(state: AppState) -> Router {

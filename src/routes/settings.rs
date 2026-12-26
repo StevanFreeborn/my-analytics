@@ -275,6 +275,8 @@ async fn add_ignored_ip(
     .execute(&state.db.pool)
     .await?;
 
+  state.ingest_cache.invalidate_ignored_ips();
+
   Ok(Redirect::to("/settings"))
 }
 
@@ -286,6 +288,8 @@ async fn delete_ignored_ip(
     .bind(&id)
     .execute(&state.db.pool)
     .await?;
+
+  state.ingest_cache.invalidate_ignored_ips();
 
   Ok(Redirect::to("/settings"))
 }
