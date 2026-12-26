@@ -6,7 +6,7 @@
   <tbody>
     {% for row in referrers %}
     <tr>
-      <td><a href="/?site={{ selected_site|urlencode }}&range={{ range|urlencode }}&referrer={{ row.label|urlencode }}">{{ row.label }}</a></td>
+      <td><a href="/?site={{ selected_site|urlencode }}&range={{ range|urlencode }}&referrer={{ row.label|urlencode }}" title="{{ row.label }}">{{ row.label }}</a></td>
       <td>{{ row.visitors }}</td>
       <td>{{ row.count }}</td>
     </tr>
