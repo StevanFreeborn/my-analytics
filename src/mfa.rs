@@ -98,7 +98,7 @@ pub fn hash_recovery_code(code: &str) -> String {
     .map(|c| c.to_ascii_uppercase())
     .collect();
   let digest = Sha256::digest(normalized.as_bytes());
-  digest.iter().map(|b| format!("{b:02x}")).collect()
+  crate::privacy::hex_encode(&digest)
 }
 
 pub async fn replace_recovery_codes_tx(

@@ -13,6 +13,16 @@ use sha2::{Digest, Sha256};
 use tracing::{info, warn};
 use uuid::Uuid;
 
+pub fn hex_encode(bytes: &[u8]) -> String {
+  const HEX: &[u8; 16] = b"0123456789abcdef";
+  let mut out = String::with_capacity(bytes.len() * 2);
+  for &b in bytes {
+    out.push(HEX[(b >> 4) as usize] as char);
+    out.push(HEX[(b & 0x0f) as usize] as char);
+  }
+  out
+}
+
 const DEFAULT_MAX_SEEN_VISITORS: usize = 5_000_000;
 const DEFAULT_MAX_RATE_LIMIT_BUCKETS: usize = 100_000;
 
@@ -75,7 +85,7 @@ impl VisitorTracker {
     hasher.update(user_agent.as_bytes());
     let digest: [u8; 32] = hasher.finalize().into();
 
-    let hex_hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let hex_hash = hex_encode(&digest);
     if guard.seen.contains(&digest) {
       return (false, hex_hash);
     }
@@ -353,7 +363,7 @@ pub fn parse_user_agent(ua: &str) -> (String, String, String) {
 
 pub fn hash_api_key(token: &str) -> String {
   let digest = Sha256::digest(token.as_bytes());
-  digest.iter().map(|b| format!("{b:02x}")).collect()
+  hex_encode(&digest)
 }
 
 pub struct RateLimiter {
