@@ -476,3 +476,38 @@ async fn ingest_rejects_oversize_body_and_non_http_url() {
     .unwrap();
   assert_eq!(bad_scheme.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn bot_cannot_bypass_filtering_with_payload_user_agent() {
+  let (app, state) = common::test_app_with_state().await;
+
+  let payload = json!({
+    "site_id": "default",
+    "url": "https://example.com/bot-spoof",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/126.0"
+  })
+  .to_string();
+
+  let res = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(
+          header::USER_AGENT,
+          "Googlebot/2.1 (+http://www.google.com/bot.html)",
+        )
+        .body(Body::from(payload))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::OK);
+
+  let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pageviews")
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  assert_eq!(count, 0);
+}

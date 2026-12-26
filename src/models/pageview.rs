@@ -42,7 +42,6 @@ pub struct PageviewPayload {
   pub timezone: Option<String>,
   pub screen_width: Option<i64>,
   pub screen_height: Option<i64>,
-  pub user_agent: Option<String>,
   pub duration_ms: Option<i64>,
   pub scroll_depth: Option<i64>,
   pub exit_page: Option<i64>,
@@ -108,10 +107,7 @@ impl Pageview {
       })
     };
 
-    let ua = payload
-      .user_agent
-      .or_else(|| header_ua.map(|s| s.to_string()))
-      .map(|s| truncate_string(s, MAX_UA_LEN));
+    let ua = header_ua.map(|s| truncate_string(s.to_string(), MAX_UA_LEN));
     let (device_type, browser, os) = match ua.as_deref() {
       Some(s) if !s.is_empty() => {
         let (d, b, o) = parse_user_agent(s);
