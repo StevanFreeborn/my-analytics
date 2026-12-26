@@ -387,3 +387,40 @@ async fn batched_retention_prunes_across_multiple_batches() {
     .unwrap();
   assert_eq!(remaining, 1);
 }
+
+#[tokio::test]
+async fn bounce_rate_never_exceeds_100_with_legacy_unhashed_rows() {
+  let (_app, state) = common::test_app_with_state().await;
+
+  sqlx::query(
+    "INSERT INTO pageviews (id, site_id, url, path, is_unique_visitor, visitor_day_hash, timestamp) \
+     VALUES ('leg-1', 'default', 'https://example.com/a', '/a', 1, NULL, '2026-12-20 10:00:00'), \
+            ('leg-2', 'default', 'https://example.com/b', '/b', 0, NULL, '2026-12-20 10:01:00'), \
+            ('leg-3', 'default', 'https://example.com/c', '/c', 0, NULL, '2026-12-20 10:02:00'), \
+            ('leg-4', 'default', 'https://example.com/d', '/d', 0, NULL, '2026-12-20 10:03:00'), \
+            ('new-1', 'default', 'https://example.com/a', '/a', 1, 'hash-a', '2026-12-26 10:00:00'), \
+            ('new-2', 'default', 'https://example.com/b', '/b', 0, 'hash-a', '2026-12-26 10:01:00'), \
+            ('new-3', 'default', 'https://example.com/a', '/a', 1, 'hash-b', '2026-12-26 10:02:00')",
+  )
+  .execute(&state.db.pool)
+  .await
+  .unwrap();
+
+  let filter = my_analytics::analytics::metrics::QueryFilter {
+    site_id: "default".to_string(),
+    start: "2026-12-01 00:00:00".to_string(),
+    end: "2026-12-31 23:59:59".to_string(),
+    hourly: false,
+    path: None,
+    referrer: None,
+    country: None,
+    device: None,
+    utm_source: None,
+  };
+  let metrics = my_analytics::analytics::metrics::get_core_metrics(&state.db.pool, &filter)
+    .await
+    .unwrap();
+  assert_eq!(metrics.pageviews, 7);
+  assert_eq!(metrics.visitors, 3);
+  assert_eq!(metrics.bounce_rate, 50.0);
+}
