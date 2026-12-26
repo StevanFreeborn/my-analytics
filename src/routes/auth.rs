@@ -13,8 +13,9 @@ use serde::Deserialize;
 use crate::{
   AppState,
   auth::{
-    CookieKey, PENDING_MFA_COOKIE, make_pending_mfa_cookie, make_session_cookie,
-    remove_pending_mfa_cookie, remove_session_cookie, verify_password,
+    CookieKey, PENDING_MFA_COOKIE, SESSION_COOKIE, create_session, delete_session,
+    make_pending_mfa_cookie, make_session_cookie, remove_pending_mfa_cookie, remove_session_cookie,
+    resolve_session, verify_password,
   },
   error::AppError,
   mfa::{consume_recovery_code, verify_totp_code},
@@ -34,7 +35,11 @@ async fn login_page(
   State(state): State<AppState>,
   jar: PrivateCookieJar<CookieKey>,
 ) -> Result<Response<Body>, AppError> {
-  if jar.get(crate::auth::SESSION_COOKIE).is_some() {
+  if let Some(cookie) = jar.get(SESSION_COOKIE)
+    && resolve_session(&state.db.pool, cookie.value())
+      .await?
+      .is_some()
+  {
     return Ok(Redirect::to("/").into_response());
   }
 
@@ -76,11 +81,15 @@ async fn login_submit(
 
   match valid {
     Some((user_id, true)) => {
-      let jar = jar.add(make_pending_mfa_cookie(&user_id));
+      let jar = jar.add(make_pending_mfa_cookie(
+        &user_id,
+        state.config.cookie_secure,
+      ));
       Ok((jar, Redirect::to("/login/mfa")).into_response())
     }
     Some((user_id, false)) => {
-      let jar = jar.add(make_session_cookie(&user_id));
+      let session_id = create_session(&state.db.pool, &user_id).await?;
+      let jar = jar.add(make_session_cookie(&session_id, state.config.cookie_secure));
       Ok((jar, Redirect::to("/")).into_response())
     }
     None => {
@@ -97,7 +106,11 @@ async fn mfa_verify_page(
   State(state): State<AppState>,
   jar: PrivateCookieJar<CookieKey>,
 ) -> Result<Response<Body>, AppError> {
-  if jar.get(crate::auth::SESSION_COOKIE).is_some() {
+  if let Some(cookie) = jar.get(SESSION_COOKIE)
+    && resolve_session(&state.db.pool, cookie.value())
+      .await?
+      .is_some()
+  {
     return Ok(Redirect::to("/").into_response());
   }
   if jar.get(PENDING_MFA_COOKIE).is_none() {
@@ -152,9 +165,10 @@ async fn mfa_verify_submit(
   };
 
   if code_valid {
+    let session_id = create_session(&state.db.pool, &user_id).await?;
     let jar = jar
       .add(remove_pending_mfa_cookie())
-      .add(make_session_cookie(&user_id));
+      .add(make_session_cookie(&session_id, state.config.cookie_secure));
     Ok((jar, Redirect::to("/")).into_response())
   } else {
     let html = state.templates.render(
@@ -165,7 +179,13 @@ async fn mfa_verify_submit(
   }
 }
 
-async fn logout(jar: PrivateCookieJar<CookieKey>) -> impl IntoResponse {
+async fn logout(
+  State(state): State<AppState>,
+  jar: PrivateCookieJar<CookieKey>,
+) -> impl IntoResponse {
+  if let Some(cookie) = jar.get(SESSION_COOKIE) {
+    let _ = delete_session(&state.db.pool, cookie.value()).await;
+  }
   let jar = jar
     .add(remove_session_cookie())
     .add(remove_pending_mfa_cookie());

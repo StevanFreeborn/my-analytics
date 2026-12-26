@@ -12,6 +12,7 @@ pub struct Config {
   pub geoip_auto_update: bool,
   pub data_retention_days: Option<u32>,
   pub ignore_ips: Vec<String>,
+  pub cookie_secure: bool,
 }
 
 impl Config {
@@ -42,6 +43,9 @@ impl Config {
             .collect()
         })
         .unwrap_or_default(),
+      cookie_secure: env::var("COOKIE_SECURE")
+        .map(|v| !matches!(v.to_ascii_lowercase().as_str(), "0" | "false" | "no"))
+        .unwrap_or(true),
     }
   }
 }

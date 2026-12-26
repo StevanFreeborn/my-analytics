@@ -145,5 +145,10 @@ pub async fn reset_mfa_for_user(pool: &SqlitePool, username: &str) -> Result<boo
     .execute(pool)
     .await?;
 
+  sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+    .bind(&user_id)
+    .execute(pool)
+    .await?;
+
   Ok(true)
 }

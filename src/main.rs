@@ -91,6 +91,19 @@ async fn run_server(
     ingest_limiter: RateLimiter::new(120, Duration::from_secs(60)),
   });
 
+  let session_pool = state.db.pool.clone();
+  tokio::spawn(async move {
+    let mut interval = tokio::time::interval(Duration::from_secs(86_400));
+    loop {
+      interval.tick().await;
+      if let Ok(pruned) = my_analytics::auth::prune_expired_sessions(&session_pool).await
+        && pruned > 0
+      {
+        info!("Pruned {} expired sessions", pruned);
+      }
+    }
+  });
+
   if let Some(days) = config.data_retention_days {
     let pool = state.db.pool.clone();
     tokio::spawn(async move {

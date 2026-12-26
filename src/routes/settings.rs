@@ -1,11 +1,10 @@
 use axum::{
-  Form, Router,
+  Extension, Form, Router,
   extract::{Path, State},
   http::HeaderMap,
   response::{Html, IntoResponse, Redirect},
   routing::{get, post},
 };
-use axum_extra::extract::PrivateCookieJar;
 use chrono::Utc;
 use minijinja::context;
 use serde::Deserialize;
@@ -13,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
   AppState,
-  auth::{CookieKey, SESSION_COOKIE, hash_password, verify_password},
+  auth::{AuthUser, delete_user_sessions_except, hash_password, verify_password},
   error::AppError,
   mfa::{generate_qr_data_uri, generate_totp_secret, replace_recovery_codes, verify_totp_code},
   privacy::{extract_client_ip, format_ignorable_ip, hash_api_key, parse_ip_or_cidr},
@@ -121,15 +120,17 @@ async fn render_settings(
 
 async fn settings_page(
   State(state): State<AppState>,
-  jar: PrivateCookieJar<CookieKey>,
+  Extension(auth): Extension<AuthUser>,
   headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
-  let user_id = jar
-    .get(SESSION_COOKIE)
-    .map(|c| c.value().to_string())
-    .ok_or(AppError::Unauthorized)?;
   let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
-  render_settings(&state, &user_id, current_ip, SettingsViewExtras::default()).await
+  render_settings(
+    &state,
+    &auth.user_id,
+    current_ip,
+    SettingsViewExtras::default(),
+  )
+  .await
 }
 
 #[derive(Deserialize)]
@@ -140,14 +141,9 @@ struct ChangePasswordForm {
 
 async fn change_password(
   State(state): State<AppState>,
-  jar: PrivateCookieJar<CookieKey>,
+  Extension(auth): Extension<AuthUser>,
   Form(form): Form<ChangePasswordForm>,
 ) -> Result<impl IntoResponse, AppError> {
-  let user_id = jar
-    .get(SESSION_COOKIE)
-    .map(|c| c.value().to_string())
-    .ok_or(AppError::Unauthorized)?;
-
   if form.new_password.trim().len() < 8 {
     return Err(AppError::BadRequest(
       "New password must be at least 8 characters".to_string(),
@@ -155,7 +151,7 @@ async fn change_password(
   }
 
   let current_hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
-    .bind(&user_id)
+    .bind(&auth.user_id)
     .fetch_one(&state.db.pool)
     .await?;
 
@@ -169,9 +165,11 @@ async fn change_password(
   sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
     .bind(&new_hash)
     .bind(&now)
-    .bind(&user_id)
+    .bind(&auth.user_id)
     .execute(&state.db.pool)
     .await?;
+
+  delete_user_sessions_except(&state.db.pool, &auth.user_id, Some(&auth.session_id)).await?;
 
   Ok(Redirect::to("/settings"))
 }
@@ -183,14 +181,10 @@ struct CreateApiKeyForm {
 
 async fn create_api_key(
   State(state): State<AppState>,
-  jar: PrivateCookieJar<CookieKey>,
+  Extension(auth): Extension<AuthUser>,
   headers: HeaderMap,
   Form(form): Form<CreateApiKeyForm>,
 ) -> Result<Html<String>, AppError> {
-  let user_id = jar
-    .get(SESSION_COOKIE)
-    .map(|c| c.value().to_string())
-    .ok_or(AppError::Unauthorized)?;
   let name = form.name.trim().to_string();
   if name.is_empty() {
     return Err(AppError::BadRequest("API key name is required".to_string()));
@@ -216,7 +210,7 @@ async fn create_api_key(
   let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
   render_settings(
     &state,
-    &user_id,
+    &auth.user_id,
     current_ip,
     SettingsViewExtras {
       new_token: Some(raw_token),
@@ -287,16 +281,11 @@ async fn delete_ignored_ip(
 
 async fn mfa_setup_start(
   State(state): State<AppState>,
-  jar: PrivateCookieJar<CookieKey>,
+  Extension(auth): Extension<AuthUser>,
   headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
-  let user_id = jar
-    .get(SESSION_COOKIE)
-    .map(|c| c.value().to_string())
-    .ok_or(AppError::Unauthorized)?;
-
   let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
-    .bind(&user_id)
+    .bind(&auth.user_id)
     .fetch_one(&state.db.pool)
     .await?;
 
@@ -305,14 +294,14 @@ async fn mfa_setup_start(
 
   sqlx::query("UPDATE users SET totp_secret = ?, mfa_enabled = 0 WHERE id = ?")
     .bind(&secret)
-    .bind(&user_id)
+    .bind(&auth.user_id)
     .execute(&state.db.pool)
     .await?;
 
   let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
   render_settings(
     &state,
-    &user_id,
+    &auth.user_id,
     current_ip,
     SettingsViewExtras {
       mfa_qr: Some(qr),
@@ -330,18 +319,13 @@ struct MfaConfirmForm {
 
 async fn mfa_setup_confirm(
   State(state): State<AppState>,
-  jar: PrivateCookieJar<CookieKey>,
+  Extension(auth): Extension<AuthUser>,
   headers: HeaderMap,
   Form(form): Form<MfaConfirmForm>,
 ) -> Result<Html<String>, AppError> {
-  let user_id = jar
-    .get(SESSION_COOKIE)
-    .map(|c| c.value().to_string())
-    .ok_or(AppError::Unauthorized)?;
-
   let (username, secret): (String, Option<String>) =
     sqlx::query_as("SELECT username, totp_secret FROM users WHERE id = ?")
-      .bind(&user_id)
+      .bind(&auth.user_id)
       .fetch_one(&state.db.pool)
       .await?;
 
@@ -356,16 +340,17 @@ async fn mfa_setup_confirm(
   }
 
   sqlx::query("UPDATE users SET mfa_enabled = 1 WHERE id = ?")
-    .bind(&user_id)
+    .bind(&auth.user_id)
     .execute(&state.db.pool)
     .await?;
 
-  let codes = replace_recovery_codes(&state.db.pool, &user_id).await?;
+  let codes = replace_recovery_codes(&state.db.pool, &auth.user_id).await?;
+  delete_user_sessions_except(&state.db.pool, &auth.user_id, Some(&auth.session_id)).await?;
   let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
 
   render_settings(
     &state,
-    &user_id,
+    &auth.user_id,
     current_ip,
     SettingsViewExtras {
       recovery_codes: Some(codes),
@@ -385,17 +370,12 @@ struct PasswordConfirmForm {
 
 async fn mfa_regenerate_recovery_codes(
   State(state): State<AppState>,
-  jar: PrivateCookieJar<CookieKey>,
+  Extension(auth): Extension<AuthUser>,
   headers: HeaderMap,
   Form(form): Form<PasswordConfirmForm>,
 ) -> Result<Html<String>, AppError> {
-  let user_id = jar
-    .get(SESSION_COOKIE)
-    .map(|c| c.value().to_string())
-    .ok_or(AppError::Unauthorized)?;
-
   let current_hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
-    .bind(&user_id)
+    .bind(&auth.user_id)
     .fetch_one(&state.db.pool)
     .await?;
 
@@ -403,12 +383,12 @@ async fn mfa_regenerate_recovery_codes(
     return Err(AppError::Unauthorized);
   }
 
-  let codes = replace_recovery_codes(&state.db.pool, &user_id).await?;
+  let codes = replace_recovery_codes(&state.db.pool, &auth.user_id).await?;
   let current_ip = extract_client_ip(&headers).map(format_ignorable_ip);
 
   render_settings(
     &state,
-    &user_id,
+    &auth.user_id,
     current_ip,
     SettingsViewExtras {
       recovery_codes: Some(codes),
@@ -424,16 +404,11 @@ async fn mfa_regenerate_recovery_codes(
 
 async fn mfa_disable(
   State(state): State<AppState>,
-  jar: PrivateCookieJar<CookieKey>,
+  Extension(auth): Extension<AuthUser>,
   Form(form): Form<PasswordConfirmForm>,
 ) -> Result<impl IntoResponse, AppError> {
-  let user_id = jar
-    .get(SESSION_COOKIE)
-    .map(|c| c.value().to_string())
-    .ok_or(AppError::Unauthorized)?;
-
   let current_hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
-    .bind(&user_id)
+    .bind(&auth.user_id)
     .fetch_one(&state.db.pool)
     .await?;
 
@@ -442,14 +417,16 @@ async fn mfa_disable(
   }
 
   sqlx::query("UPDATE users SET totp_secret = NULL, mfa_enabled = 0 WHERE id = ?")
-    .bind(&user_id)
+    .bind(&auth.user_id)
     .execute(&state.db.pool)
     .await?;
 
   sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
-    .bind(&user_id)
+    .bind(&auth.user_id)
     .execute(&state.db.pool)
     .await?;
+
+  delete_user_sessions_except(&state.db.pool, &auth.user_id, Some(&auth.session_id)).await?;
 
   Ok(Redirect::to("/settings"))
 }
