@@ -343,4 +343,25 @@ impl RateLimiter {
     entry.0 += 1;
     true
   }
+
+  pub fn is_limited(&self, key: &str) -> bool {
+    let now = Instant::now();
+    let guard = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((count, start)) = guard.get(key) else {
+      return false;
+    };
+    if now.duration_since(*start) >= self.window {
+      return false;
+    }
+    *count >= self.max_requests
+  }
+
+  pub fn record_failure(&self, key: &str) {
+    let _ = self.allow(key);
+  }
+
+  pub fn reset(&self, key: &str) {
+    let mut guard = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+    guard.remove(key);
+  }
 }

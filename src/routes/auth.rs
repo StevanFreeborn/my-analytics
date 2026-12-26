@@ -7,6 +7,7 @@ use axum::{
   routing::{get, post},
 };
 use axum_extra::extract::PrivateCookieJar;
+use chrono::Utc;
 use minijinja::context;
 use serde::Deserialize;
 
@@ -14,11 +15,11 @@ use crate::{
   AppState,
   auth::{
     CookieKey, PENDING_MFA_COOKIE, SESSION_COOKIE, create_session, delete_session,
-    make_pending_mfa_cookie, make_session_cookie, remove_pending_mfa_cookie, remove_session_cookie,
-    resolve_session, verify_password,
+    make_pending_mfa_cookie, make_session_cookie, parse_pending_mfa_value,
+    remove_pending_mfa_cookie, remove_session_cookie, resolve_session, verify_password,
   },
   error::AppError,
-  mfa::{consume_recovery_code, verify_totp_code},
+  mfa::{consume_recovery_code, verify_totp_code_with_step},
   privacy::{PeerIp, extract_client_ip},
 };
 
@@ -67,6 +68,11 @@ async fn login_submit(
     return Err(AppError::TooManyRequests);
   }
 
+  let user_key = form.username.trim().to_ascii_lowercase();
+  if state.user_login_limiter.is_limited(&user_key) {
+    return Err(AppError::TooManyRequests);
+  }
+
   let row: Option<(String, String, i64)> =
     sqlx::query_as("SELECT id, password_hash, mfa_enabled FROM users WHERE username = ?")
       .bind(&form.username)
@@ -82,6 +88,7 @@ async fn login_submit(
 
   match valid {
     Some((user_id, true)) => {
+      state.user_login_limiter.reset(&user_key);
       let jar = jar.add(make_pending_mfa_cookie(
         &user_id,
         state.config.cookie_secure,
@@ -89,11 +96,13 @@ async fn login_submit(
       Ok((jar, Redirect::to("/login/mfa")).into_response())
     }
     Some((user_id, false)) => {
+      state.user_login_limiter.reset(&user_key);
       let session_id = create_session(&state.db.pool, &user_id).await?;
       let jar = jar.add(make_session_cookie(&session_id, state.config.cookie_secure));
       Ok((jar, Redirect::to("/")).into_response())
     }
     None => {
+      state.user_login_limiter.record_failure(&user_key);
       let html = state.templates.render(
         "login.html",
         context! { error => "Invalid username or password." },
@@ -114,7 +123,11 @@ async fn mfa_verify_page(
   {
     return Ok(Redirect::to("/").into_response());
   }
-  if jar.get(PENDING_MFA_COOKIE).is_none() {
+  let valid_pending = jar
+    .get(PENDING_MFA_COOKIE)
+    .and_then(|c| parse_pending_mfa_value(c.value(), Utc::now().timestamp()))
+    .is_some();
+  if !valid_pending {
     return Ok(Redirect::to("/login").into_response());
   }
 
@@ -141,18 +154,25 @@ async fn mfa_verify_submit(
     return Err(AppError::TooManyRequests);
   }
 
-  let Some(pending) = jar.get(PENDING_MFA_COOKIE) else {
-    return Ok(Redirect::to("/login").into_response());
+  let Some(user_id) = jar
+    .get(PENDING_MFA_COOKIE)
+    .and_then(|c| parse_pending_mfa_value(c.value(), Utc::now().timestamp()))
+  else {
+    return Ok((jar.add(remove_pending_mfa_cookie()), Redirect::to("/login")).into_response());
   };
-  let user_id = pending.value().to_string();
 
-  let row: Option<(String, Option<String>, i64)> =
-    sqlx::query_as("SELECT username, totp_secret, mfa_enabled FROM users WHERE id = ?")
-      .bind(&user_id)
-      .fetch_optional(&state.db.pool)
-      .await?;
+  if state.user_mfa_limiter.is_limited(&user_id) {
+    return Err(AppError::TooManyRequests);
+  }
 
-  let Some((username, Some(secret), mfa_enabled)) = row else {
+  let row: Option<(String, Option<String>, i64, Option<i64>)> = sqlx::query_as(
+    "SELECT username, totp_secret, mfa_enabled, totp_last_step FROM users WHERE id = ?",
+  )
+  .bind(&user_id)
+  .fetch_optional(&state.db.pool)
+  .await?;
+
+  let Some((username, Some(secret), mfa_enabled, last_step)) = row else {
     return Ok(Redirect::to("/login").into_response());
   };
 
@@ -160,19 +180,28 @@ async fn mfa_verify_submit(
     return Ok(Redirect::to("/login").into_response());
   }
 
-  let code_valid = if verify_totp_code(&username, &secret, &form.code) {
+  let code_valid = if let Some(matched_step) =
+    verify_totp_code_with_step(&username, &secret, &form.code, last_step)
+  {
+    sqlx::query("UPDATE users SET totp_last_step = ? WHERE id = ?")
+      .bind(matched_step)
+      .bind(&user_id)
+      .execute(&state.db.pool)
+      .await?;
     true
   } else {
     consume_recovery_code(&state.db.pool, &user_id, &form.code).await?
   };
 
   if code_valid {
+    state.user_mfa_limiter.reset(&user_id);
     let session_id = create_session(&state.db.pool, &user_id).await?;
     let jar = jar
       .add(remove_pending_mfa_cookie())
       .add(make_session_cookie(&session_id, state.config.cookie_secure));
     Ok((jar, Redirect::to("/")).into_response())
   } else {
+    state.user_mfa_limiter.record_failure(&user_id);
     let html = state.templates.render(
       "mfa_verify.html",
       context! { error => "Invalid authentication or recovery code." },

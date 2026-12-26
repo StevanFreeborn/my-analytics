@@ -21,6 +21,7 @@ use crate::AppState;
 pub const SESSION_COOKIE: &str = "session";
 pub const PENDING_MFA_COOKIE: &str = "mfa_pending";
 pub const SESSION_TTL_DAYS: i64 = 7;
+pub const PENDING_MFA_TTL_SECS: i64 = 300;
 
 #[derive(Clone, Debug)]
 pub struct AuthUser {
@@ -241,12 +242,24 @@ pub fn remove_session_cookie() -> Cookie<'static> {
 }
 
 pub fn make_pending_mfa_cookie(user_id: &str, secure: bool) -> Cookie<'static> {
-  Cookie::build((PENDING_MFA_COOKIE, user_id.to_owned()))
+  let issued_at = Utc::now().timestamp();
+  let value = format!("{user_id}|{issued_at}");
+  Cookie::build((PENDING_MFA_COOKIE, value))
     .path("/login")
     .http_only(true)
     .secure(secure)
     .same_site(SameSite::Lax)
+    .max_age(time::Duration::seconds(PENDING_MFA_TTL_SECS))
     .build()
+}
+
+pub fn parse_pending_mfa_value(val: &str, now_unix: i64) -> Option<String> {
+  let (user_id, issued_str) = val.rsplit_once('|')?;
+  let issued_at: i64 = issued_str.parse().ok()?;
+  if now_unix - issued_at > PENDING_MFA_TTL_SECS || issued_at > now_unix + 60 {
+    return None;
+  }
+  Some(user_id.to_string())
 }
 
 pub fn remove_pending_mfa_cookie() -> Cookie<'static> {

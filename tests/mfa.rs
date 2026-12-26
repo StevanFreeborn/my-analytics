@@ -206,3 +206,155 @@ async fn cli_reset_mfa_clears_secret_and_recovery_codes() {
   assert_eq!(enabled, 0);
   assert!(secret.is_none());
 }
+
+#[tokio::test]
+async fn mfa_locks_out_user_after_five_failed_attempts() {
+  let (app, state) = common::test_app_with_state().await;
+  let secret = my_analytics::mfa::generate_totp_secret();
+
+  sqlx::query("UPDATE users SET totp_secret = ?, mfa_enabled = 1 WHERE username = 'admin'")
+    .bind(&secret)
+    .execute(&state.db.pool)
+    .await
+    .unwrap();
+
+  let login_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/login")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("x-forwarded-for", "198.51.100.70")
+        .body(Body::from("username=admin&password=testpass"))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  let pending_cookie = login_res
+    .headers()
+    .get(header::SET_COOKIE)
+    .unwrap()
+    .to_str()
+    .unwrap()
+    .split(';')
+    .next()
+    .unwrap()
+    .to_string();
+
+  for i in 0..5 {
+    let bad = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri("/login/mfa")
+          .header(header::COOKIE, &pending_cookie)
+          .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+          .header("x-forwarded-for", format!("198.51.100.{}", 71 + i))
+          .body(Body::from("code=000000"))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(bad.status(), StatusCode::UNAUTHORIZED);
+  }
+
+  let valid_code = my_analytics::mfa::generate_current_code("admin", &secret).unwrap();
+  let locked = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/login/mfa")
+        .header(header::COOKIE, &pending_cookie)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("x-forwarded-for", "198.51.100.80")
+        .body(Body::from(format!("code={valid_code}")))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn replaying_same_valid_totp_code_twice_fails() {
+  let (app, state) = common::test_app_with_state().await;
+  let secret = my_analytics::mfa::generate_totp_secret();
+
+  sqlx::query("UPDATE users SET totp_secret = ?, mfa_enabled = 1 WHERE username = 'admin'")
+    .bind(&secret)
+    .execute(&state.db.pool)
+    .await
+    .unwrap();
+
+  let login_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/login")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("x-forwarded-for", "198.51.100.81")
+        .body(Body::from("username=admin&password=testpass"))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  let pending_cookie = login_res
+    .headers()
+    .get(header::SET_COOKIE)
+    .unwrap()
+    .to_str()
+    .unwrap()
+    .split(';')
+    .next()
+    .unwrap()
+    .to_string();
+
+  let code = my_analytics::mfa::generate_current_code("admin", &secret).unwrap();
+
+  let first = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/login/mfa")
+        .header(header::COOKIE, &pending_cookie)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("x-forwarded-for", "198.51.100.82")
+        .body(Body::from(format!("code={code}")))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(first.status(), StatusCode::SEE_OTHER);
+
+  let replay = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/login/mfa")
+        .header(header::COOKIE, &pending_cookie)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("x-forwarded-for", "198.51.100.83")
+        .body(Body::from(format!("code={code}")))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[test]
+fn expired_pending_mfa_cookie_is_rejected() {
+  let now = 1_700_000_000i64;
+  let fresh = format!("user-1|{}", now - 60);
+  let expired = format!("user-1|{}", now - 360);
+
+  assert_eq!(
+    my_analytics::auth::parse_pending_mfa_value(&fresh, now).as_deref(),
+    Some("user-1")
+  );
+  assert!(my_analytics::auth::parse_pending_mfa_value(&expired, now).is_none());
+}

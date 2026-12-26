@@ -54,6 +54,8 @@ pub async fn test_app_with_state() -> (Router, AppState) {
     visitor_tracker: VisitorTracker::new(),
     geoip: GeoIpResolver::from_path(None),
     login_limiter: RateLimiter::new(10, Duration::from_secs(60)),
+    user_login_limiter: RateLimiter::new(10, Duration::from_secs(900)),
+    user_mfa_limiter: RateLimiter::new(5, Duration::from_secs(900)),
     ingest_limiter: RateLimiter::new(120, Duration::from_secs(60)),
   });
 
