@@ -94,6 +94,7 @@
 
       .card {
         padding: 0;
+        min-width: 0;
       }
 
       .card h2 {
@@ -155,7 +156,7 @@
 
       .grid-2 {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
         gap: 2.75rem 3rem;
       }
 
@@ -195,6 +196,21 @@
         white-space: nowrap;
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 0.85rem;
+      }
+
+      table:not(.table-left) {
+        table-layout: fixed;
+      }
+
+      table:not(.table-left) td:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      table:not(.table-left) th:not(:first-child),
+      table:not(.table-left) td:not(:first-child) {
+        width: 6.25rem;
       }
 
       .table-scroll { overflow-x: auto; }

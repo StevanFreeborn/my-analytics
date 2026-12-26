@@ -526,7 +526,8 @@ async fn ingest_strips_non_utm_query_params_and_raw_user_agent() {
         .body(Body::from(
           json!({
             "site_id": "default",
-            "url": "https://example.com/reset?token=secret123&utm_source=newsletter#frag"
+            "url": "https://example.com/reset?token=secret123&utm_source=newsletter#frag",
+            "referrer": "https://gitea.example.com/repo/commit/abc?__cf_chl_tk=secret#top"
           })
           .to_string(),
         ))
@@ -536,12 +537,16 @@ async fn ingest_strips_non_utm_query_params_and_raw_user_agent() {
     .unwrap();
   assert_eq!(res.status(), StatusCode::OK);
 
-  let (url, ua): (String, Option<String>) =
-    sqlx::query_as("SELECT url, user_agent FROM pageviews LIMIT 1")
+  let (url, referrer, ua): (String, Option<String>, Option<String>) =
+    sqlx::query_as("SELECT url, referrer, user_agent FROM pageviews LIMIT 1")
       .fetch_one(&state.db.pool)
       .await
       .unwrap();
   assert_eq!(url, "https://example.com/reset?utm_source=newsletter");
+  assert_eq!(
+    referrer.as_deref(),
+    Some("https://gitea.example.com/repo/commit/abc")
+  );
   assert!(ua.is_none());
 }
 

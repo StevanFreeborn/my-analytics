@@ -2,7 +2,9 @@ use chrono::Utc;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::models::pageview::{MAX_REFERRER_LEN, MAX_URL_LEN, sanitize_url, truncate_string};
+use crate::models::pageview::{
+  MAX_REFERRER_LEN, MAX_URL_LEN, sanitize_referrer, sanitize_url, truncate_string,
+};
 
 const MAX_EVENT_NAME_LEN: usize = 128;
 const MAX_METADATA_LEN: usize = 4096;
@@ -51,7 +53,7 @@ impl Event {
       referrer: payload
         .referrer
         .filter(|r| !r.trim().is_empty())
-        .map(|r| truncate_string(r, MAX_REFERRER_LEN)),
+        .map(|r| truncate_string(sanitize_referrer(&r), MAX_REFERRER_LEN)),
       metadata,
       timestamp: Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
     })

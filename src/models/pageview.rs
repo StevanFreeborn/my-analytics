@@ -40,6 +40,16 @@ pub fn sanitize_url(raw: &str) -> String {
   parsed.into()
 }
 
+pub fn sanitize_referrer(raw: &str) -> String {
+  let trimmed = raw.trim();
+  let Ok(mut parsed) = url::Url::parse(trimmed) else {
+    return trimmed.to_string();
+  };
+  parsed.set_query(None);
+  parsed.set_fragment(None);
+  parsed.into()
+}
+
 pub fn truncate_string(s: String, max_chars: usize) -> String {
   if s.chars().count() <= max_chars {
     s
@@ -150,7 +160,7 @@ impl Pageview {
       referrer: payload
         .referrer
         .filter(|r| !r.trim().is_empty())
-        .map(|r| truncate_string(r, MAX_REFERRER_LEN)),
+        .map(|r| truncate_string(sanitize_referrer(&r), MAX_REFERRER_LEN)),
       utm_source: payload
         .utm_source
         .or_else(|| query_param("utm_source"))
