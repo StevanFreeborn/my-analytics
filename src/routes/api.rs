@@ -9,14 +9,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::{
-  AppState,
-  analytics::metrics::{
-    get_browser_breakdown, get_core_metrics, get_country_breakdown, get_device_breakdown,
-    get_os_breakdown, get_timeseries, get_top_events, get_top_pages, get_top_referrers,
-    get_utm_breakdown,
-  },
-  error::AppError,
-  routes::dashboard::DashboardQuery,
+  AppState, analytics::metrics::load_dashboard, error::AppError, routes::dashboard::DashboardQuery,
 };
 
 pub fn router() -> Router<AppState> {
@@ -32,31 +25,20 @@ async fn stats_json(
 ) -> Result<Json<Value>, AppError> {
   let site_id = q.site.clone().unwrap_or_else(|| "default".to_string());
   let filter = q.to_filter(&site_id);
-  let pool = &state.db.pool;
-
-  let metrics = get_core_metrics(pool, &filter).await?;
-  let timeseries = get_timeseries(pool, &filter).await?;
-  let pages = get_top_pages(pool, &filter).await?;
-  let referrers = get_top_referrers(pool, &filter).await?;
-  let countries = get_country_breakdown(pool, &filter).await?;
-  let devices = get_device_breakdown(pool, &filter).await?;
-  let browsers = get_browser_breakdown(pool, &filter).await?;
-  let os = get_os_breakdown(pool, &filter).await?;
-  let utm = get_utm_breakdown(pool, &filter).await?;
-  let events = get_top_events(pool, &filter).await?;
+  let data = load_dashboard(&state.db.pool, &filter).await?;
 
   Ok(Json(json!({
     "site_id": site_id,
-    "metrics": metrics,
-    "timeseries": timeseries,
-    "pages": pages,
-    "referrers": referrers,
-    "countries": countries,
-    "devices": devices,
-    "browsers": browsers,
-    "os": os,
-    "utm": utm,
-    "events": events,
+    "metrics": data.metrics,
+    "timeseries": data.timeseries,
+    "pages": data.pages,
+    "referrers": data.referrers,
+    "countries": data.countries,
+    "devices": data.devices,
+    "browsers": data.browsers,
+    "os": data.os_list,
+    "utm": data.utm,
+    "events": data.events,
   })))
 }
 

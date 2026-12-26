@@ -70,6 +70,52 @@ fn push_pageview_where<'a>(qb: &mut QueryBuilder<'a, Sqlite>, filter: &'a QueryF
   }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct DashboardData {
+  pub metrics: CoreMetrics,
+  pub timeseries: Vec<TimeseriesPoint>,
+  pub pages: Vec<BreakdownRow>,
+  pub referrers: Vec<BreakdownRow>,
+  pub countries: Vec<BreakdownRow>,
+  pub devices: Vec<BreakdownRow>,
+  pub browsers: Vec<BreakdownRow>,
+  pub os_list: Vec<BreakdownRow>,
+  pub utm: Vec<BreakdownRow>,
+  pub events: Vec<EventRow>,
+}
+
+pub async fn load_dashboard(
+  pool: &SqlitePool,
+  filter: &QueryFilter,
+) -> Result<DashboardData, sqlx::Error> {
+  let (metrics, timeseries, pages, referrers, countries, devices, browsers, os_list, utm, events) =
+    tokio::try_join!(
+      get_core_metrics(pool, filter),
+      get_timeseries(pool, filter),
+      get_top_pages(pool, filter),
+      get_top_referrers(pool, filter),
+      get_country_breakdown(pool, filter),
+      get_device_breakdown(pool, filter),
+      get_browser_breakdown(pool, filter),
+      get_os_breakdown(pool, filter),
+      get_utm_breakdown(pool, filter),
+      get_top_events(pool, filter),
+    )?;
+
+  Ok(DashboardData {
+    metrics,
+    timeseries,
+    pages,
+    referrers,
+    countries,
+    devices,
+    browsers,
+    os_list,
+    utm,
+    events,
+  })
+}
+
 const VISITOR_KEY_SQL: &str =
   "COALESCE(visitor_day_hash, CASE WHEN is_unique_visitor = 1 THEN id ELSE NULL END)";
 

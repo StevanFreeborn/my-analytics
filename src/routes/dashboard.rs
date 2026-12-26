@@ -13,7 +13,7 @@ use crate::{
   analytics::metrics::{
     QueryFilter, get_browser_breakdown, get_core_metrics, get_country_breakdown,
     get_device_breakdown, get_os_breakdown, get_timeseries, get_top_events, get_top_pages,
-    get_top_referrers, get_utm_breakdown,
+    get_top_referrers, get_utm_breakdown, load_dashboard,
   },
   auth::CsrfToken,
   error::AppError,
@@ -113,18 +113,7 @@ async fn public_dashboard_page(
   .ok_or(AppError::NotFound)?;
 
   let filter = q.to_filter(&site.id);
-  let pool = &state.db.pool;
-
-  let metrics = get_core_metrics(pool, &filter).await?;
-  let timeseries = get_timeseries(pool, &filter).await?;
-  let pages = get_top_pages(pool, &filter).await?;
-  let referrers = get_top_referrers(pool, &filter).await?;
-  let countries = get_country_breakdown(pool, &filter).await?;
-  let devices = get_device_breakdown(pool, &filter).await?;
-  let browsers = get_browser_breakdown(pool, &filter).await?;
-  let os_list = get_os_breakdown(pool, &filter).await?;
-  let utm = get_utm_breakdown(pool, &filter).await?;
-  let events = get_top_events(pool, &filter).await?;
+  let data = load_dashboard(&state.db.pool, &filter).await?;
   let range = q.range.as_deref().unwrap_or("7d");
 
   let html = state.templates.render(
@@ -133,16 +122,16 @@ async fn public_dashboard_page(
       domain => site.domain,
       selected_site => site.id,
       range => range,
-      metrics => metrics,
-      timeseries => timeseries,
-      pages => pages,
-      referrers => referrers,
-      countries => countries,
-      devices => devices,
-      browsers => browsers,
-      os_list => os_list,
-      utm => utm,
-      events => events,
+      metrics => data.metrics,
+      timeseries => data.timeseries,
+      pages => data.pages,
+      referrers => data.referrers,
+      countries => data.countries,
+      devices => data.devices,
+      browsers => data.browsers,
+      os_list => data.os_list,
+      utm => data.utm,
+      events => data.events,
     },
   )?;
 
@@ -186,18 +175,7 @@ async fn dashboard_page(
 
   let site_id = resolve_site_id(&state, q.site.as_deref()).await?;
   let filter = q.to_filter(&site_id);
-  let pool = &state.db.pool;
-
-  let metrics = get_core_metrics(pool, &filter).await?;
-  let timeseries = get_timeseries(pool, &filter).await?;
-  let pages = get_top_pages(pool, &filter).await?;
-  let referrers = get_top_referrers(pool, &filter).await?;
-  let countries = get_country_breakdown(pool, &filter).await?;
-  let devices = get_device_breakdown(pool, &filter).await?;
-  let browsers = get_browser_breakdown(pool, &filter).await?;
-  let os_list = get_os_breakdown(pool, &filter).await?;
-  let utm = get_utm_breakdown(pool, &filter).await?;
-  let events = get_top_events(pool, &filter).await?;
+  let data = load_dashboard(&state.db.pool, &filter).await?;
 
   let range = q.range.as_deref().unwrap_or("7d");
 
@@ -214,16 +192,16 @@ async fn dashboard_page(
       filter_country => filter.country,
       filter_device => filter.device,
       filter_utm_source => filter.utm_source,
-      metrics => metrics,
-      timeseries => timeseries,
-      pages => pages,
-      referrers => referrers,
-      countries => countries,
-      devices => devices,
-      browsers => browsers,
-      os_list => os_list,
-      utm => utm,
-      events => events,
+      metrics => data.metrics,
+      timeseries => data.timeseries,
+      pages => data.pages,
+      referrers => data.referrers,
+      countries => data.countries,
+      devices => data.devices,
+      browsers => data.browsers,
+      os_list => data.os_list,
+      utm => data.utm,
+      events => data.events,
       csrf_token => csrf.0,
     },
   )?;
@@ -297,9 +275,11 @@ async fn partial_devices(
 ) -> Result<Html<String>, AppError> {
   let site_id = resolve_site_id(&state, q.site.as_deref()).await?;
   let filter = q.to_filter(&site_id);
-  let devices = get_device_breakdown(&state.db.pool, &filter).await?;
-  let browsers = get_browser_breakdown(&state.db.pool, &filter).await?;
-  let os_list = get_os_breakdown(&state.db.pool, &filter).await?;
+  let (devices, browsers, os_list) = tokio::try_join!(
+    get_device_breakdown(&state.db.pool, &filter),
+    get_browser_breakdown(&state.db.pool, &filter),
+    get_os_breakdown(&state.db.pool, &filter),
+  )?;
   Ok(Html(state.templates.render(
     "partials/devices.html",
     context! { devices => devices, browsers => browsers, os_list => os_list },
