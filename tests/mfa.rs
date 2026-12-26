@@ -417,3 +417,34 @@ async fn mfa_setup_when_already_enabled_does_not_disable_mfa() {
   assert_eq!(enabled, 1);
   assert_eq!(secret.as_deref(), Some(live_secret.as_str()));
 }
+
+#[tokio::test]
+async fn replace_recovery_codes_rolls_back_atomically_on_insert_failure() {
+  let (_app, state) = common::test_app_with_state().await;
+  let user_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username = 'admin'")
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+
+  let initial = my_analytics::mfa::replace_recovery_codes(&state.db.pool, &user_id)
+    .await
+    .unwrap();
+  assert_eq!(initial.len(), 8);
+
+  sqlx::query(
+    "CREATE TRIGGER fail_recovery_insert BEFORE INSERT ON recovery_codes BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;",
+  )
+  .execute(&state.db.pool)
+  .await
+  .unwrap();
+
+  let err = my_analytics::mfa::replace_recovery_codes(&state.db.pool, &user_id).await;
+  assert!(err.is_err());
+
+  let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM recovery_codes WHERE user_id = ?")
+    .bind(&user_id)
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  assert_eq!(remaining, 8);
+}

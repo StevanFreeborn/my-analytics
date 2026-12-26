@@ -14,7 +14,10 @@ use crate::{
   AppState,
   auth::{AuthUser, CsrfToken, delete_user_sessions_except, hash_password, verify_password},
   error::AppError,
-  mfa::{generate_qr_data_uri, generate_totp_secret, replace_recovery_codes, verify_totp_code},
+  mfa::{
+    generate_qr_data_uri, generate_totp_secret, replace_recovery_codes, replace_recovery_codes_tx,
+    verify_totp_code,
+  },
   privacy::{PeerIp, extract_client_ip, format_ignorable_ip, hash_api_key, parse_ip_or_cidr},
 };
 
@@ -359,16 +362,22 @@ async fn mfa_setup_confirm(
     ));
   }
 
+  let mut tx = state.db.pool.begin().await?;
   sqlx::query(
     "UPDATE users SET totp_secret = ?, pending_totp_secret = NULL, mfa_enabled = 1, totp_last_step = NULL WHERE id = ?",
   )
   .bind(&secret)
   .bind(&auth.user_id)
-  .execute(&state.db.pool)
+  .execute(&mut *tx)
   .await?;
 
-  let codes = replace_recovery_codes(&state.db.pool, &auth.user_id).await?;
-  delete_user_sessions_except(&state.db.pool, &auth.user_id, Some(&auth.session_id)).await?;
+  let codes = replace_recovery_codes_tx(&mut tx, &auth.user_id).await?;
+  sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id != ?")
+    .bind(&auth.user_id)
+    .bind(&auth.session_id)
+    .execute(&mut *tx)
+    .await?;
+  tx.commit().await?;
   let current_ip = extract_client_ip(&headers, peer_ip, &state.config).map(format_ignorable_ip);
 
   render_settings(
@@ -443,19 +452,25 @@ async fn mfa_disable(
     return Err(AppError::Unauthorized);
   }
 
+  let mut tx = state.db.pool.begin().await?;
   sqlx::query(
     "UPDATE users SET totp_secret = NULL, pending_totp_secret = NULL, mfa_enabled = 0, totp_last_step = NULL WHERE id = ?",
   )
-    .bind(&auth.user_id)
-    .execute(&state.db.pool)
-    .await?;
+  .bind(&auth.user_id)
+  .execute(&mut *tx)
+  .await?;
 
   sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
     .bind(&auth.user_id)
-    .execute(&state.db.pool)
+    .execute(&mut *tx)
     .await?;
 
-  delete_user_sessions_except(&state.db.pool, &auth.user_id, Some(&auth.session_id)).await?;
+  sqlx::query("DELETE FROM sessions WHERE user_id = ? AND id != ?")
+    .bind(&auth.user_id)
+    .bind(&auth.session_id)
+    .execute(&mut *tx)
+    .await?;
+  tx.commit().await?;
 
   Ok(Redirect::to("/settings"))
 }
