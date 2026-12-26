@@ -10,7 +10,7 @@ use tower::ServiceExt;
 #[tokio::test]
 async fn password_change_updates_admin_credentials() {
   let app = common::test_app().await;
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
 
   let res = app
     .clone()
@@ -19,6 +19,7 @@ async fn password_change_updates_admin_credentials() {
         .method("POST")
         .uri("/settings/password")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from(
           "current_password=testpass&new_password=newsecret123",
@@ -29,6 +30,8 @@ async fn password_change_updates_admin_credentials() {
     .unwrap();
   assert_eq!(res.status(), StatusCode::SEE_OTHER);
 
+  let (csrf_cookie, csrf_token) = common::fetch_csrf(&app).await;
+
   // Old password no longer works
   let old_login = app
     .clone()
@@ -36,6 +39,8 @@ async fn password_change_updates_admin_credentials() {
       Request::builder()
         .method("POST")
         .uri("/login")
+        .header(header::COOKIE, &csrf_cookie)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.41")
         .body(Body::from("username=admin&password=testpass"))
@@ -51,6 +56,8 @@ async fn password_change_updates_admin_credentials() {
       Request::builder()
         .method("POST")
         .uri("/login")
+        .header(header::COOKIE, &csrf_cookie)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.42")
         .body(Body::from("username=admin&password=newsecret123"))
@@ -64,7 +71,7 @@ async fn password_change_updates_admin_credentials() {
 #[tokio::test]
 async fn api_key_creation_and_bearer_auth_on_stats_api() {
   let app = common::test_app().await;
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
 
   // Create API key via settings
   let res = app
@@ -74,6 +81,7 @@ async fn api_key_creation_and_bearer_auth_on_stats_api() {
         .method("POST")
         .uri("/settings/api-keys")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from("name=cli-script"))
         .unwrap(),
@@ -111,7 +119,7 @@ async fn api_key_creation_and_bearer_auth_on_stats_api() {
 #[tokio::test]
 async fn ignored_ip_management_and_ingest_exclusion() {
   let (app, state) = common::test_app_with_state().await;
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
 
   // Add ignored IP via settings
   let res = app
@@ -121,6 +129,7 @@ async fn ignored_ip_management_and_ingest_exclusion() {
         .method("POST")
         .uri("/settings/ignored-ips")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from("ip=203.0.113.77&label=Home"))
         .unwrap(),
@@ -172,6 +181,7 @@ async fn ignored_ip_management_and_ingest_exclusion() {
         .method("POST")
         .uri(format!("/settings/ignored-ips/{id}/delete"))
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .body(Body::empty())
         .unwrap(),
     )
@@ -205,7 +215,7 @@ async fn ignored_ip_management_and_ingest_exclusion() {
 #[tokio::test]
 async fn ipv6_current_ip_suggests_slash_64_and_cidr_excludes_subnet() {
   let (app, state) = common::test_app_with_state().await;
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
 
   // Settings page suggests /64 prefix for IPv6 clients
   let res = app
@@ -234,6 +244,7 @@ async fn ipv6_current_ip_suggests_slash_64_and_cidr_excludes_subnet() {
         .method("POST")
         .uri("/settings/ignored-ips")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from(
           "ip=2605%3Aa601%3A2137%3A6d00%3A%3A%2F64&label=Home+IPv6",

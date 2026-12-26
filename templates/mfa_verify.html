@@ -11,6 +11,7 @@
         {% endif %}
 
         <form method="post" action="/login/mfa">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <div class="field">
             <label for="code">Authentication or recovery code</label>
             <input

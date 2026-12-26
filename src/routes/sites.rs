@@ -1,5 +1,5 @@
 use axum::{
-  Form, Router,
+  Extension, Form, Router,
   extract::{Path, State},
   response::{Html, IntoResponse, Redirect},
   routing::{get, post},
@@ -9,7 +9,7 @@ use minijinja::context;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{AppState, error::AppError};
+use crate::{AppState, auth::CsrfToken, error::AppError};
 
 #[derive(Debug, sqlx::FromRow)]
 pub struct Site {
@@ -27,7 +27,10 @@ pub fn router() -> Router<AppState> {
     .route("/sites/{id}/delete", post(delete_site))
 }
 
-async fn sites_page(State(state): State<AppState>) -> Result<Html<String>, AppError> {
+async fn sites_page(
+  State(state): State<AppState>,
+  Extension(csrf): Extension<CsrfToken>,
+) -> Result<Html<String>, AppError> {
   let sites = sqlx::query_as::<_, Site>(
     "SELECT id, domain, public_dashboard, created_at FROM sites ORDER BY created_at ASC",
   )
@@ -48,6 +51,7 @@ async fn sites_page(State(state): State<AppState>) -> Result<Html<String>, AppEr
           created_at => formatted,
         }
       }).collect::<Vec<_>>(),
+      csrf_token => csrf.0,
     },
   )?;
 

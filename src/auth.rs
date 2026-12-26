@@ -20,14 +20,19 @@ use crate::AppState;
 
 pub const SESSION_COOKIE: &str = "session";
 pub const PENDING_MFA_COOKIE: &str = "mfa_pending";
+pub const CSRF_COOKIE: &str = "csrf";
 pub const SESSION_TTL_DAYS: i64 = 7;
 pub const PENDING_MFA_TTL_SECS: i64 = 300;
+const MAX_CSRF_BODY_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct AuthUser {
   pub user_id: String,
   pub session_id: String,
 }
+
+#[derive(Clone, Debug)]
+pub struct CsrfToken(pub String);
 
 #[derive(Clone)]
 pub struct CookieKey(pub Key);
@@ -271,4 +276,125 @@ pub fn remove_pending_mfa_cookie() -> Cookie<'static> {
   c.make_removal();
 
   c
+}
+
+pub fn make_csrf_cookie(token: &str, secure: bool) -> Cookie<'static> {
+  Cookie::build((CSRF_COOKIE, token.to_owned()))
+    .path("/")
+    .http_only(true)
+    .secure(secure)
+    .same_site(SameSite::Lax)
+    .build()
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut diff = 0u8;
+  for (x, y) in a.iter().zip(b.iter()) {
+    diff |= x ^ y;
+  }
+  diff == 0
+}
+
+fn is_cross_origin(headers: &axum::http::HeaderMap) -> bool {
+  if let Some(sfs) = headers
+    .get("sec-fetch-site")
+    .and_then(|v| v.to_str().ok())
+    .map(|v| v.trim().to_ascii_lowercase())
+    && sfs != "same-origin"
+    && sfs != "none"
+  {
+    return true;
+  }
+
+  if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
+    && let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok())
+  {
+    let Ok(url) = url::Url::parse(origin) else {
+      return true;
+    };
+    let Some(origin_host) = url.host_str() else {
+      return true;
+    };
+    let origin_authority = match url.port() {
+      Some(port) => format!("{origin_host}:{port}"),
+      None => origin_host.to_string(),
+    };
+    if !origin_authority.eq_ignore_ascii_case(host.trim()) {
+      return true;
+    }
+  }
+
+  false
+}
+
+pub async fn csrf_protection(
+  State(state): State<AppState>,
+  jar: PrivateCookieJar<CookieKey>,
+  mut request: Request<Body>,
+  next: Next,
+) -> Response {
+  let method = request.method().clone();
+
+  if method == axum::http::Method::GET
+    || method == axum::http::Method::HEAD
+    || method == axum::http::Method::OPTIONS
+  {
+    if let Some(cookie) = jar.get(CSRF_COOKIE) {
+      request
+        .extensions_mut()
+        .insert(CsrfToken(cookie.value().to_string()));
+      return next.run(request).await;
+    }
+
+    let token = generate_session_id();
+    request.extensions_mut().insert(CsrfToken(token.clone()));
+    let response = next.run(request).await;
+    let jar = jar.add(make_csrf_cookie(&token, state.config.cookie_secure));
+    return (jar, response).into_response();
+  }
+
+  if is_cross_origin(request.headers()) {
+    return StatusCode::FORBIDDEN.into_response();
+  }
+
+  let Some(expected_cookie) = jar.get(CSRF_COOKIE) else {
+    return StatusCode::FORBIDDEN.into_response();
+  };
+  let expected = expected_cookie.value().to_string();
+
+  let header_token = request
+    .headers()
+    .get("x-csrf-token")
+    .and_then(|v| v.to_str().ok())
+    .map(str::to_owned);
+
+  let (mut parts, body) = request.into_parts();
+  let submitted = if let Some(tok) = header_token {
+    request = Request::from_parts(parts, body);
+    Some(tok)
+  } else {
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_CSRF_BODY_BYTES).await else {
+      return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let tok = url::form_urlencoded::parse(&bytes)
+      .find(|(k, _)| k == "csrf_token")
+      .map(|(_, v)| v.into_owned());
+    parts.extensions.insert(CsrfToken(expected.clone()));
+    request = Request::from_parts(parts, Body::from(bytes));
+    tok
+  };
+
+  let Some(submitted) = submitted else {
+    return StatusCode::FORBIDDEN.into_response();
+  };
+
+  if !constant_time_eq(submitted.as_bytes(), expected.as_bytes()) {
+    return StatusCode::FORBIDDEN.into_response();
+  }
+
+  request.extensions_mut().insert(CsrfToken(expected));
+  next.run(request).await
 }

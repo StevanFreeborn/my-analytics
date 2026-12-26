@@ -47,6 +47,7 @@ async fn auth_routes_do_not_expose_wildcard_cors() {
 #[tokio::test]
 async fn login_rate_limits_excessive_attempts_per_ip() {
   let app = common::test_app().await;
+  let (csrf_cookie, csrf_token) = common::fetch_csrf(&app).await;
 
   for _ in 0..10 {
     let res = app
@@ -55,6 +56,8 @@ async fn login_rate_limits_excessive_attempts_per_ip() {
         Request::builder()
           .method("POST")
           .uri("/login")
+          .header(header::COOKIE, &csrf_cookie)
+          .header("x-csrf-token", &csrf_token)
           .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
           .header("x-forwarded-for", "198.51.100.99")
           .body(Body::from("username=admin&password=wrong"))
@@ -70,6 +73,8 @@ async fn login_rate_limits_excessive_attempts_per_ip() {
       Request::builder()
         .method("POST")
         .uri("/login")
+        .header(header::COOKIE, &csrf_cookie)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.99")
         .body(Body::from("username=admin&password=wrong"))
@@ -83,7 +88,7 @@ async fn login_rate_limits_excessive_attempts_per_ip() {
 #[tokio::test]
 async fn replaying_cookie_after_logout_is_rejected() {
   let app = common::test_app().await;
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
 
   let logout_res = app
     .clone()
@@ -92,6 +97,7 @@ async fn replaying_cookie_after_logout_is_rejected() {
         .method("POST")
         .uri("/logout")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .body(Body::empty())
         .unwrap(),
     )
@@ -119,7 +125,7 @@ async fn replaying_cookie_after_logout_is_rejected() {
 #[tokio::test]
 async fn password_change_invalidates_other_sessions() {
   let app = common::test_app().await;
-  let cookie_a = common::login_cookie(&app).await;
+  let (cookie_a, csrf_a) = common::login_with_csrf(&app).await;
   let cookie_b = common::login_cookie(&app).await;
 
   let change_res = app
@@ -129,6 +135,7 @@ async fn password_change_invalidates_other_sessions() {
         .method("POST")
         .uri("/settings/password")
         .header(header::COOKIE, &cookie_a)
+        .header("x-csrf-token", &csrf_a)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from(
           "current_password=testpass&new_password=newsecret123",
@@ -195,12 +202,15 @@ async fn expired_session_is_rejected() {
 #[tokio::test]
 async fn untrusted_peer_cannot_bypass_rate_limit_with_forged_cf_header() {
   let app = common::test_app().await;
+  let (csrf_cookie, csrf_token) = common::fetch_csrf(&app).await;
   let peer: std::net::SocketAddr = "198.51.100.50:40000".parse().unwrap();
 
   for i in 0..10 {
     let mut req = Request::builder()
       .method("POST")
       .uri("/login")
+      .header(header::COOKIE, &csrf_cookie)
+      .header("x-csrf-token", &csrf_token)
       .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
       .header("cf-connecting-ip", format!("203.0.113.{}", i + 1))
       .body(Body::from("username=admin&password=wrong"))
@@ -216,6 +226,8 @@ async fn untrusted_peer_cannot_bypass_rate_limit_with_forged_cf_header() {
   let mut blocked_req = Request::builder()
     .method("POST")
     .uri("/login")
+    .header(header::COOKIE, &csrf_cookie)
+    .header("x-csrf-token", &csrf_token)
     .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
     .header("cf-connecting-ip", "203.0.113.99")
     .body(Body::from("username=admin&password=wrong"))
@@ -226,4 +238,60 @@ async fn untrusted_peer_cannot_bypass_rate_limit_with_forged_cf_header() {
 
   let blocked = app.oneshot(blocked_req).await.unwrap();
   assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn post_without_csrf_token_is_rejected() {
+  let app = common::test_app().await;
+
+  let login_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/login")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("username=admin&password=testpass"))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(login_res.status(), StatusCode::FORBIDDEN);
+
+  let cookie = common::login_cookie(&app).await;
+  let site_res = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/sites")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("domain=csrf-test.example.com"))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(site_res.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn cross_site_fetch_or_origin_is_rejected() {
+  let app = common::test_app().await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
+
+  let res = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/sites")
+        .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
+        .header("sec-fetch-site", "cross-site")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("domain=evil.example.com"))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::FORBIDDEN);
 }

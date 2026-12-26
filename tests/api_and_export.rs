@@ -52,7 +52,7 @@ async fn public_dashboard_accessible_only_when_enabled() {
   assert_eq!(res.status(), StatusCode::NOT_FOUND);
 
   // Enable public dashboard as admin
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
   let res = app
     .clone()
     .oneshot(
@@ -60,6 +60,7 @@ async fn public_dashboard_accessible_only_when_enabled() {
         .method("POST")
         .uri("/sites/default/toggle-public")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .body(Body::empty())
         .unwrap(),
     )

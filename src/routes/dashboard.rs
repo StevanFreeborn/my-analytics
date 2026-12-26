@@ -1,5 +1,5 @@
 use axum::{
-  Router,
+  Extension, Router,
   extract::{Path, Query, State},
   response::Html,
   routing::get,
@@ -15,6 +15,7 @@ use crate::{
     get_device_breakdown, get_os_breakdown, get_timeseries, get_top_events, get_top_pages,
     get_top_referrers, get_utm_breakdown,
   },
+  auth::CsrfToken,
   error::AppError,
   routes::sites::Site,
 };
@@ -174,6 +175,7 @@ async fn resolve_site_id(state: &AppState, requested: Option<&str>) -> Result<St
 
 async fn dashboard_page(
   State(state): State<AppState>,
+  Extension(csrf): Extension<CsrfToken>,
   Query(q): Query<DashboardQuery>,
 ) -> Result<Html<String>, AppError> {
   let sites = sqlx::query_as::<_, Site>(
@@ -222,6 +224,7 @@ async fn dashboard_page(
       os_list => os_list,
       utm => utm,
       events => events,
+      csrf_token => csrf.0,
     },
   )?;
 

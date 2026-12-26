@@ -9,6 +9,7 @@
           <a href="/sites">Sites</a>
           <a href="/settings">Settings</a>
           <form method="post" action="/logout">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <button type="submit">Sign out</button>
           </form>
         </nav>
@@ -19,6 +20,7 @@
       <section class="card">
         <h2>Add a site</h2>
         <form method="post" action="/sites" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <input id="domain" type="text" name="domain" placeholder="example.com" aria-label="Domain" required />
           <button type="submit" class="primary">Add site</button>
         </form>
@@ -44,6 +46,7 @@
                 <td class="nowrap">
                   <div class="inline-form nowrap">
                     <form method="post" action="/sites/{{ site.id }}/toggle-public">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                       <button
                         type="submit"
                         class="toggle {% if site.public_dashboard %}is-on{% endif %}"
@@ -70,6 +73,7 @@
                 </td>
                 <td>
                   <form method="post" action="/sites/{{ site.id }}/delete" onsubmit="return confirm('Delete {{ site.domain }}? This cannot be undone.');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                     <button type="submit" class="danger">Delete</button>
                   </form>
                 </td>

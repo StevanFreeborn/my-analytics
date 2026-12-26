@@ -13,6 +13,7 @@
           <a href="/sites">Sites</a>
           <a href="/settings">Settings</a>
           <form method="post" action="/logout">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <button type="submit">Sign out</button>
           </form>
         </nav>
