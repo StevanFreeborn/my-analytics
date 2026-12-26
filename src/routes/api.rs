@@ -97,10 +97,16 @@ async fn fetch_export_rows(
 }
 
 fn csv_escape(val: &str) -> String {
-  if val.contains(',') || val.contains('"') || val.contains('\n') {
-    format!("\"{}\"", val.replace('"', "\"\""))
+  let neutralized = if val.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+    format!("'{val}")
   } else {
     val.to_string()
+  };
+
+  if neutralized.contains([',', '"', '\n', '\r']) {
+    format!("\"{}\"", neutralized.replace('"', "\"\""))
+  } else {
+    neutralized
   }
 }
 
@@ -158,4 +164,32 @@ async fn export_json(
     ],
     body,
   ))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::csv_escape;
+
+  #[test]
+  fn csv_escape_neutralizes_formula_prefixes() {
+    assert_eq!(csv_escape("=1+1"), "'=1+1");
+    assert_eq!(csv_escape("+cmd"), "'+cmd");
+    assert_eq!(csv_escape("-2+3"), "'-2+3");
+    assert_eq!(csv_escape("@SUM(A1:A2)"), "'@SUM(A1:A2)");
+    assert_eq!(csv_escape("\t1+1"), "'\t1+1");
+    assert_eq!(csv_escape("\r1+1"), "\"'\r1+1\"");
+    assert_eq!(
+      csv_escape("=HYPERLINK(\"http://evil\",\"x\")"),
+      "\"'=HYPERLINK(\"\"http://evil\"\",\"\"x\"\")\""
+    );
+  }
+
+  #[test]
+  fn csv_escape_quotes_carriage_return_and_normal_special_chars() {
+    assert_eq!(csv_escape("a\rb"), "\"a\rb\"");
+    assert_eq!(csv_escape("a,b"), "\"a,b\"");
+    assert_eq!(csv_escape("a\"b"), "\"a\"\"b\"");
+    assert_eq!(csv_escape("a\nb"), "\"a\nb\"");
+    assert_eq!(csv_escape("/blog/post"), "/blog/post");
+  }
 }
