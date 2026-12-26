@@ -42,8 +42,8 @@ impl VisitorTracker {
     }
   }
 
-  /// Returns `true` if this visitor has not been seen today for `site_id`.
-  pub fn is_unique_today(&self, site_id: &str, client_ip: &str, user_agent: &str) -> bool {
+  /// Returns `(is_unique_today, daily_visitor_hash)` for this visitor on `site_id`.
+  pub fn track(&self, site_id: &str, client_ip: &str, user_agent: &str) -> (bool, String) {
     let today = Utc::now().date_naive();
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -63,7 +63,14 @@ impl VisitorTracker {
     hasher.update(user_agent.as_bytes());
     let digest: [u8; 32] = hasher.finalize().into();
 
-    guard.seen.insert(digest)
+    let is_unique = guard.seen.insert(digest);
+    let hex_hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    (is_unique, hex_hash)
+  }
+
+  /// Returns `true` if this visitor has not been seen today for `site_id`.
+  pub fn is_unique_today(&self, site_id: &str, client_ip: &str, user_agent: &str) -> bool {
+    self.track(site_id, client_ip, user_agent).0
   }
 }
 

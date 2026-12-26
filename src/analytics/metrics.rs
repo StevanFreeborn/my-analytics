@@ -70,31 +70,37 @@ fn push_pageview_where<'a>(qb: &mut QueryBuilder<'a, Sqlite>, filter: &'a QueryF
   }
 }
 
+const VISITOR_KEY_SQL: &str =
+  "COALESCE(visitor_day_hash, CASE WHEN is_unique_visitor = 1 THEN id ELSE NULL END)";
+
 pub async fn get_core_metrics(
   pool: &SqlitePool,
   filter: &QueryFilter,
 ) -> Result<CoreMetrics, sqlx::Error> {
-  let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+  let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(format!(
     "SELECT \
        COUNT(*) AS pageviews, \
-       COALESCE(SUM(is_unique_visitor), 0) AS visitors, \
+       COUNT(DISTINCT {VISITOR_KEY_SQL}) AS visitors, \
        COALESCE(CAST(AVG(duration_ms) / 1000.0 AS INTEGER), 0) AS avg_duration_sec, \
-       COALESCE(CAST(AVG(scroll_depth) AS INTEGER), 0) AS avg_scroll_depth, \
-       COALESCE(SUM(CASE WHEN exit_page = 1 AND is_unique_visitor = 1 THEN 1 ELSE 0 END), 0) AS single_page_exits \
-     FROM pageviews",
-  );
+       COALESCE(CAST(AVG(scroll_depth) AS INTEGER), 0) AS avg_scroll_depth \
+     FROM pageviews"
+  ));
   push_pageview_where(&mut qb, filter);
 
-  let (pageviews, visitors, avg_duration_sec, avg_scroll_depth, single_page_exits): (
-    i64,
-    i64,
-    i64,
-    i64,
-    i64,
-  ) = qb.build_query_as().fetch_one(pool).await?;
+  let (pageviews, visitors, avg_duration_sec, avg_scroll_depth): (i64, i64, i64, i64) =
+    qb.build_query_as().fetch_one(pool).await?;
+
+  let mut bounce_qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+    "SELECT COUNT(*) FROM ( \
+       SELECT COALESCE(visitor_day_hash, id) AS vkey \
+       FROM pageviews",
+  );
+  push_pageview_where(&mut bounce_qb, filter);
+  bounce_qb.push(" GROUP BY vkey HAVING COUNT(*) = 1)");
+  let single_page_visitors: i64 = bounce_qb.build_query_scalar().fetch_one(pool).await?;
 
   let bounce_rate = if visitors > 0 {
-    ((single_page_exits as f64 / visitors as f64) * 1000.0).round() / 10.0
+    ((single_page_visitors as f64 / visitors as f64) * 1000.0).round() / 10.0
   } else {
     0.0
   };
@@ -102,12 +108,15 @@ pub async fn get_core_metrics(
   let five_min_ago = (Utc::now() - Duration::minutes(5))
     .format("%Y-%m-%d %H:%M:%S")
     .to_string();
-  let active_visitors: i64 =
-    sqlx::query_scalar("SELECT COUNT(*) FROM pageviews WHERE site_id = ? AND timestamp >= ?")
-      .bind(&filter.site_id)
-      .bind(&five_min_ago)
-      .fetch_one(pool)
-      .await?;
+  let active_filter = QueryFilter {
+    start: five_min_ago,
+    end: "9999-12-31 23:59:59".to_string(),
+    ..filter.clone()
+  };
+  let mut active_qb: QueryBuilder<Sqlite> =
+    QueryBuilder::new("SELECT COUNT(DISTINCT COALESCE(visitor_day_hash, id)) FROM pageviews");
+  push_pageview_where(&mut active_qb, &active_filter);
+  let active_visitors: i64 = active_qb.build_query_scalar().fetch_one(pool).await?;
 
   Ok(CoreMetrics {
     visitors,
@@ -131,7 +140,7 @@ pub async fn get_timeseries(
 
   let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(format!(
     "SELECT {bucket} AS date, \
-            COALESCE(SUM(is_unique_visitor), 0) AS visitors, \
+            COUNT(DISTINCT {VISITOR_KEY_SQL}) AS visitors, \
             COUNT(*) AS pageviews \
      FROM pageviews"
   ));
@@ -151,7 +160,7 @@ async fn get_breakdown(
   let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(format!(
     "SELECT COALESCE(NULLIF({column}, ''), '{fallback}') AS label, \
             COUNT(*) AS count, \
-            COALESCE(SUM(is_unique_visitor), 0) AS visitors \
+            COUNT(DISTINCT {VISITOR_KEY_SQL}) AS visitors \
      FROM pageviews"
   ));
   push_pageview_where(&mut qb, filter);
