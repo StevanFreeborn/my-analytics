@@ -64,7 +64,7 @@ async fn run_server(
   tracing_subscriber::registry()
     .with(
       EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| "my_analytics=debug,tower_http=debug".into()),
+        .unwrap_or_else(|_| "my_analytics=info,tower_http=info".into()),
     )
     .with(tracing_subscriber::fmt::layer())
     .init();
