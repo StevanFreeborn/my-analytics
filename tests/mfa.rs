@@ -38,10 +38,11 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
   .replace("&#x2f;", "/");
   assert!(setup_html.contains("data:image/png;base64,"));
 
-  let secret: String = sqlx::query_scalar("SELECT totp_secret FROM users WHERE username = 'admin'")
-    .fetch_one(&state.db.pool)
-    .await
-    .unwrap();
+  let secret: String =
+    sqlx::query_scalar("SELECT pending_totp_secret FROM users WHERE username = 'admin'")
+      .fetch_one(&state.db.pool)
+      .await
+      .unwrap();
   let code = my_analytics::mfa::generate_current_code("admin", &secret).unwrap();
 
   let confirm_res = app
@@ -357,4 +358,39 @@ fn expired_pending_mfa_cookie_is_rejected() {
     Some("user-1")
   );
   assert!(my_analytics::auth::parse_pending_mfa_value(&expired, now).is_none());
+}
+
+#[tokio::test]
+async fn mfa_setup_when_already_enabled_does_not_disable_mfa() {
+  let (app, state) = common::test_app_with_state().await;
+  let cookie = common::login_cookie(&app).await;
+  let live_secret = my_analytics::mfa::generate_totp_secret();
+
+  sqlx::query("UPDATE users SET totp_secret = ?, mfa_enabled = 1 WHERE username = 'admin'")
+    .bind(&live_secret)
+    .execute(&state.db.pool)
+    .await
+    .unwrap();
+
+  let res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/settings/mfa/setup")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+
+  let (enabled, secret): (i64, Option<String>) =
+    sqlx::query_as("SELECT mfa_enabled, totp_secret FROM users WHERE username = 'admin'")
+      .fetch_one(&state.db.pool)
+      .await
+      .unwrap();
+  assert_eq!(enabled, 1);
+  assert_eq!(secret.as_deref(), Some(live_secret.as_str()));
 }

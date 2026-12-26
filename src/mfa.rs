@@ -162,7 +162,7 @@ pub async fn reset_mfa_for_user(pool: &SqlitePool, username: &str) -> Result<boo
   };
 
   sqlx::query(
-    "UPDATE users SET totp_secret = NULL, mfa_enabled = 0, totp_last_step = NULL WHERE id = ?",
+    "UPDATE users SET totp_secret = NULL, pending_totp_secret = NULL, mfa_enabled = 0, totp_last_step = NULL WHERE id = ?",
   )
   .bind(&user_id)
   .execute(pool)
