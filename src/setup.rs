@@ -20,9 +20,10 @@ pub async fn seed_admin_user(db: &Database, config: &Config) -> anyhow::Result<(
     Some(p) => p.clone(),
     None => {
       let generated = Uuid::new_v4().to_string().replace('-', "");
-      warn!(
-        "No ADMIN_PASSWORD set. Generated admin password: {}",
-        generated
+      eprintln!(
+        "No ADMIN_PASSWORD set. Generated initial admin password for '{}': {}\n\
+         Rotate this password in Settings after your first sign-in.",
+        config.admin_username, generated
       );
       generated
     }
