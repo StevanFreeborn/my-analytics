@@ -40,7 +40,7 @@
           </select>
 
           <select id="range" name="range" aria-label="Date range" data-auto-submit="true">
-            <option value="today" {% if range == "today" %}selected{% endif %}>Today</option>
+            <option value="today" {% if range == "today" %}selected{% endif %}>Today (UTC)</option>
             <option value="7d" {% if range == "7d" %}selected{% endif %}>Last 7 days</option>
             <option value="30d" {% if range == "30d" %}selected{% endif %}>Last 30 days</option>
             <option value="90d" {% if range == "90d" %}selected{% endif %}>Last 90 days</option>
