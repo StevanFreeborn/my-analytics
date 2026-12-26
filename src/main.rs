@@ -145,9 +145,12 @@ async fn run_server(
   let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
   info!("Starting server on http://{}", bind_addr);
 
-  axum::serve(listener, app)
-    .with_graceful_shutdown(shutdown)
-    .await?;
+  axum::serve(
+    listener,
+    app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+  )
+  .with_graceful_shutdown(shutdown)
+  .await?;
 
   info!("Server shut down gracefully.");
   Ok(())

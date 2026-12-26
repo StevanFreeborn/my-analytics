@@ -14,7 +14,7 @@ use crate::{
     event::{Event, EventPayload},
     pageview::{Pageview, PageviewPayload, PageviewUpdatePayload},
   },
-  privacy::{extract_client_ip, ip_matches_rule, is_bot},
+  privacy::{PeerIp, extract_client_ip, ip_matches_rule, is_bot},
 };
 
 pub fn router() -> Router<AppState> {
@@ -27,6 +27,7 @@ pub fn router() -> Router<AppState> {
 
 async fn ingest_pageview(
   State(state): State<AppState>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Json(payload): Json<PageviewPayload>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -39,7 +40,7 @@ async fn ingest_pageview(
     return Ok((StatusCode::OK, Json(serde_json::json!({ "id": null }))));
   }
 
-  let client_ip = extract_client_ip(&headers);
+  let client_ip = extract_client_ip(&headers, peer_ip, &state.config);
   let ip_str = client_ip
     .map(|ip| ip.to_string())
     .unwrap_or_else(|| "unknown".to_string());
@@ -92,6 +93,7 @@ async fn update_pageview(
 
 async fn ingest_event(
   State(state): State<AppState>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Json(payload): Json<EventPayload>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -103,7 +105,7 @@ async fn ingest_event(
     return Ok(StatusCode::OK);
   }
 
-  let ip_str = extract_client_ip(&headers)
+  let ip_str = extract_client_ip(&headers, peer_ip, &state.config)
     .map(|ip| ip.to_string())
     .unwrap_or_else(|| "unknown".to_string());
   if !state.ingest_limiter.allow(&ip_str) {
@@ -149,6 +151,7 @@ pub struct PixelQuery {
 
 async fn pixel(
   State(state): State<AppState>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Query(q): Query<PixelQuery>,
 ) -> impl IntoResponse {
@@ -159,7 +162,7 @@ async fn pixel(
   if let Some(url) = q.u
     && !is_bot(header_ua.unwrap_or(""))
   {
-    let client_ip = extract_client_ip(&headers);
+    let client_ip = extract_client_ip(&headers, peer_ip, &state.config);
     let ip_str = client_ip
       .map(|ip| ip.to_string())
       .unwrap_or_else(|| "unknown".to_string());

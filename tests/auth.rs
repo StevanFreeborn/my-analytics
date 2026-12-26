@@ -191,3 +191,39 @@ async fn expired_session_is_rejected() {
   assert_eq!(res.status(), StatusCode::SEE_OTHER);
   assert_eq!(res.headers().get(header::LOCATION).unwrap(), "/login");
 }
+
+#[tokio::test]
+async fn untrusted_peer_cannot_bypass_rate_limit_with_forged_cf_header() {
+  let app = common::test_app().await;
+  let peer: std::net::SocketAddr = "198.51.100.50:40000".parse().unwrap();
+
+  for i in 0..10 {
+    let mut req = Request::builder()
+      .method("POST")
+      .uri("/login")
+      .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+      .header("cf-connecting-ip", format!("203.0.113.{}", i + 1))
+      .body(Body::from("username=admin&password=wrong"))
+      .unwrap();
+    req
+      .extensions_mut()
+      .insert(axum::extract::ConnectInfo(peer));
+
+    let res = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+  }
+
+  let mut blocked_req = Request::builder()
+    .method("POST")
+    .uri("/login")
+    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+    .header("cf-connecting-ip", "203.0.113.99")
+    .body(Body::from("username=admin&password=wrong"))
+    .unwrap();
+  blocked_req
+    .extensions_mut()
+    .insert(axum::extract::ConnectInfo(peer));
+
+  let blocked = app.oneshot(blocked_req).await.unwrap();
+  assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+}

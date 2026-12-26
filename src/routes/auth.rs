@@ -19,7 +19,7 @@ use crate::{
   },
   error::AppError,
   mfa::{consume_recovery_code, verify_totp_code},
-  privacy::extract_client_ip,
+  privacy::{PeerIp, extract_client_ip},
 };
 
 pub fn router() -> Router<AppState> {
@@ -55,11 +55,12 @@ pub struct LoginForm {
 
 async fn login_submit(
   State(state): State<AppState>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   jar: PrivateCookieJar<CookieKey>,
   Form(form): Form<LoginForm>,
 ) -> Result<Response<Body>, AppError> {
-  let ip_key = extract_client_ip(&headers)
+  let ip_key = extract_client_ip(&headers, peer_ip, &state.config)
     .map(|ip| ip.to_string())
     .unwrap_or_else(|| "unknown".to_string());
   if !state.login_limiter.allow(&ip_key) {
@@ -128,11 +129,12 @@ pub struct MfaVerifyForm {
 
 async fn mfa_verify_submit(
   State(state): State<AppState>,
+  PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   jar: PrivateCookieJar<CookieKey>,
   Form(form): Form<MfaVerifyForm>,
 ) -> Result<Response<Body>, AppError> {
-  let ip_key = extract_client_ip(&headers)
+  let ip_key = extract_client_ip(&headers, peer_ip, &state.config)
     .map(|ip| ip.to_string())
     .unwrap_or_else(|| "unknown".to_string());
   if !state.login_limiter.allow(&ip_key) {

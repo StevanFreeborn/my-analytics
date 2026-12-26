@@ -37,6 +37,8 @@ async fn bench_state() -> AppState {
     data_retention_days: None,
     ignore_ips: Vec::new(),
     cookie_secure: false,
+    trusted_proxies: vec!["127.0.0.1/32".parse().unwrap()],
+    client_ip_header: my_analytics::config::ClientIpHeader::XForwardedFor,
   };
 
   Arc::new(AppStateInner {
