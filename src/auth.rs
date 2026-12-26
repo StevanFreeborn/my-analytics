@@ -310,7 +310,11 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
   diff == 0
 }
 
-fn is_cross_origin(headers: &axum::http::HeaderMap) -> bool {
+fn is_cross_origin(
+  headers: &axum::http::HeaderMap,
+  peer_ip: Option<std::net::IpAddr>,
+  config: &crate::config::Config,
+) -> bool {
   if let Some(sfs) = headers
     .get("sec-fetch-site")
     .and_then(|v| v.to_str().ok())
@@ -321,9 +325,7 @@ fn is_cross_origin(headers: &axum::http::HeaderMap) -> bool {
     return true;
   }
 
-  if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
-    && let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok())
-  {
+  if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
     let Ok(url) = url::Url::parse(origin) else {
       return true;
     };
@@ -334,7 +336,36 @@ fn is_cross_origin(headers: &axum::http::HeaderMap) -> bool {
       Some(port) => format!("{origin_host}:{port}"),
       None => origin_host.to_string(),
     };
-    if !origin_authority.eq_ignore_ascii_case(host.trim()) {
+
+    let host_matches = headers
+      .get(header::HOST)
+      .and_then(|v| v.to_str().ok())
+      .is_some_and(|host| origin_authority.eq_ignore_ascii_case(host.trim()));
+
+    if host_matches {
+      return false;
+    }
+
+    let effective_peer = peer_ip.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    let is_trusted_proxy = config
+      .trusted_proxies
+      .iter()
+      .any(|net| net.contains(effective_peer));
+
+    let forwarded_host_matches = is_trusted_proxy
+      && headers
+        .get("x-forwarded-host")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.split(',').next())
+        .is_some_and(|host| origin_authority.eq_ignore_ascii_case(host.trim()));
+
+    if forwarded_host_matches {
+      return false;
+    }
+
+    if headers.contains_key(header::HOST)
+      || (is_trusted_proxy && headers.contains_key("x-forwarded-host"))
+    {
       return true;
     }
   }
@@ -344,6 +375,7 @@ fn is_cross_origin(headers: &axum::http::HeaderMap) -> bool {
 
 pub async fn csrf_protection(
   State(state): State<AppState>,
+  crate::privacy::PeerIp(peer_ip): crate::privacy::PeerIp,
   jar: PrivateCookieJar<CookieKey>,
   mut request: Request<Body>,
   next: Next,
@@ -368,7 +400,7 @@ pub async fn csrf_protection(
     return (jar, response).into_response();
   }
 
-  if is_cross_origin(request.headers()) {
+  if is_cross_origin(request.headers(), peer_ip, &state.config) {
     return StatusCode::FORBIDDEN.into_response();
   }
 
