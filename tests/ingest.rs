@@ -511,3 +511,36 @@ async fn bot_cannot_bypass_filtering_with_payload_user_agent() {
     .unwrap();
   assert_eq!(count, 0);
 }
+
+#[tokio::test]
+async fn ingest_strips_non_utm_query_params_and_raw_user_agent() {
+  let (app, state) = common::test_app_with_state().await;
+
+  let res = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .body(Body::from(
+          json!({
+            "site_id": "default",
+            "url": "https://example.com/reset?token=secret123&utm_source=newsletter#frag"
+          })
+          .to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::OK);
+
+  let (url, ua): (String, Option<String>) =
+    sqlx::query_as("SELECT url, user_agent FROM pageviews LIMIT 1")
+      .fetch_one(&state.db.pool)
+      .await
+      .unwrap();
+  assert_eq!(url, "https://example.com/reset?utm_source=newsletter");
+  assert!(ua.is_none());
+}

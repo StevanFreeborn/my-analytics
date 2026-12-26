@@ -2,7 +2,7 @@ use chrono::Utc;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::models::pageview::{MAX_REFERRER_LEN, MAX_URL_LEN, truncate_string};
+use crate::models::pageview::{MAX_REFERRER_LEN, MAX_URL_LEN, sanitize_url, truncate_string};
 
 const MAX_EVENT_NAME_LEN: usize = 128;
 const MAX_METADATA_LEN: usize = 4096;
@@ -46,7 +46,7 @@ impl Event {
       id: Uuid::new_v4().to_string(),
       site_id: payload.site_id.unwrap_or_else(|| "default".to_string()),
       event_name: truncate_string(payload.event_name, MAX_EVENT_NAME_LEN),
-      url: truncate_string(payload.url, MAX_URL_LEN),
+      url: truncate_string(sanitize_url(&payload.url), MAX_URL_LEN),
       path: truncate_string(path, MAX_URL_LEN),
       referrer: payload
         .referrer
