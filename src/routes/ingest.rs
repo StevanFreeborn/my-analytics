@@ -12,7 +12,10 @@ use crate::{
   error::AppError,
   models::{
     event::{Event, EventPayload},
-    pageview::{Pageview, PageviewPayload, PageviewUpdatePayload},
+    pageview::{
+      Pageview, PageviewPayload, PageviewUpdatePayload, clamp_duration_ms, clamp_scroll_depth,
+      is_valid_http_url,
+    },
   },
   privacy::{PeerIp, extract_client_ip, ip_matches_rule, is_bot},
 };
@@ -58,6 +61,10 @@ async fn ingest_pageview(
     return Err(AppError::NotFound);
   }
 
+  if !is_valid_http_url(&payload.url) {
+    return Err(AppError::BadRequest("Invalid URL".to_string()));
+  }
+
   let is_unique = state
     .visitor_tracker
     .is_unique_today(site_id, &ip_str, effective_ua);
@@ -73,8 +80,20 @@ async fn ingest_pageview(
 
 async fn update_pageview(
   State(state): State<AppState>,
+  PeerIp(peer_ip): PeerIp,
+  headers: HeaderMap,
   Json(payload): Json<PageviewUpdatePayload>,
 ) -> Result<impl IntoResponse, AppError> {
+  let ip_str = extract_client_ip(&headers, peer_ip, &state.config)
+    .map(|ip| ip.to_string())
+    .unwrap_or_else(|| "unknown".to_string());
+  if !state.ingest_limiter.allow(&ip_str) {
+    return Err(AppError::TooManyRequests);
+  }
+
+  let duration_ms = clamp_duration_ms(payload.duration_ms);
+  let scroll_depth = clamp_scroll_depth(payload.scroll_depth);
+
   sqlx::query(
     "UPDATE pageviews \
      SET duration_ms = COALESCE(?, duration_ms), \
@@ -82,8 +101,8 @@ async fn update_pageview(
          exit_page = 1 \
      WHERE id = ?",
   )
-  .bind(payload.duration_ms)
-  .bind(payload.scroll_depth)
+  .bind(duration_ms)
+  .bind(scroll_depth)
   .bind(&payload.id)
   .execute(&state.db.pool)
   .await?;
@@ -121,6 +140,10 @@ async fn ingest_event(
     return Err(AppError::NotFound);
   }
 
+  if !is_valid_http_url(&payload.url) {
+    return Err(AppError::BadRequest("Invalid URL".to_string()));
+  }
+
   let event = Event::from_payload(payload)?;
 
   sqlx::query(
@@ -154,20 +177,26 @@ async fn pixel(
   PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Query(q): Query<PixelQuery>,
-) -> impl IntoResponse {
+) -> Result<impl IntoResponse, AppError> {
+  let client_ip = extract_client_ip(&headers, peer_ip, &state.config);
+  let ip_str = client_ip
+    .map(|ip| ip.to_string())
+    .unwrap_or_else(|| "unknown".to_string());
+  if !state.ingest_limiter.allow(&ip_str) {
+    return Err(AppError::TooManyRequests);
+  }
+
   let header_ua = headers
     .get(header::USER_AGENT)
     .and_then(|v| v.to_str().ok());
 
   if let Some(url) = q.u
+    && is_valid_http_url(&url)
     && !is_bot(header_ua.unwrap_or(""))
+    && !is_ignored_ip(&state, &ip_str).await.unwrap_or(false)
   {
-    let client_ip = extract_client_ip(&headers, peer_ip, &state.config);
-    let ip_str = client_ip
-      .map(|ip| ip.to_string())
-      .unwrap_or_else(|| "unknown".to_string());
-    if !is_ignored_ip(&state, &ip_str).await.unwrap_or(false) {
-      let site_id = q.s.as_deref().unwrap_or("default");
+    let site_id = q.s.as_deref().unwrap_or("default");
+    if site_exists(&state, site_id).await.unwrap_or(false) {
       let is_unique =
         state
           .visitor_tracker
@@ -203,14 +232,14 @@ async fn pixel(
     0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3b,
   ];
 
-  (
+  Ok((
     [
       (header::CONTENT_TYPE, "image/gif"),
       (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
       (header::PRAGMA, "no-cache"),
     ],
     gif.to_vec(),
-  )
+  ))
 }
 
 async fn is_ignored_ip(state: &AppState, ip: &str) -> Result<bool, sqlx::Error> {

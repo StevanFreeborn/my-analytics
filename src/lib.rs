@@ -49,6 +49,7 @@ pub fn build_app(state: AppState) -> Router {
   let tracking = Router::new()
     .merge(routes::script::router())
     .merge(routes::ingest::router())
+    .layer(axum::extract::DefaultBodyLimit::max(16 * 1024))
     .layer(tracking_cors);
 
   let auth_routes = routes::auth::router().route_layer(middleware::from_fn_with_state(

@@ -4,6 +4,36 @@ use uuid::Uuid;
 
 use crate::privacy::parse_user_agent;
 
+pub const MAX_URL_LEN: usize = 2048;
+pub const MAX_REFERRER_LEN: usize = 2048;
+pub const MAX_UA_LEN: usize = 512;
+pub const MAX_UTM_LEN: usize = 256;
+pub const MAX_TIMEZONE_LEN: usize = 64;
+pub const MAX_DURATION_MS: i64 = 86_400_000;
+pub const MAX_SCROLL_DEPTH: i64 = 100;
+
+pub fn is_valid_http_url(raw: &str) -> bool {
+  url::Url::parse(raw)
+    .map(|u| matches!(u.scheme(), "http" | "https"))
+    .unwrap_or(false)
+}
+
+pub fn truncate_string(s: String, max_chars: usize) -> String {
+  if s.chars().count() <= max_chars {
+    s
+  } else {
+    s.chars().take(max_chars).collect()
+  }
+}
+
+pub fn clamp_duration_ms(v: Option<i64>) -> Option<i64> {
+  v.map(|d| d.clamp(0, MAX_DURATION_MS))
+}
+
+pub fn clamp_scroll_depth(v: Option<i64>) -> Option<i64> {
+  v.map(|s| s.clamp(0, MAX_SCROLL_DEPTH))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PageviewPayload {
   pub site_id: Option<String>,
@@ -80,7 +110,8 @@ impl Pageview {
 
     let ua = payload
       .user_agent
-      .or_else(|| header_ua.map(|s| s.to_string()));
+      .or_else(|| header_ua.map(|s| s.to_string()))
+      .map(|s| truncate_string(s, MAX_UA_LEN));
     let (device_type, browser, os) = match ua.as_deref() {
       Some(s) if !s.is_empty() => {
         let (d, b, o) = parse_user_agent(s);
@@ -92,25 +123,45 @@ impl Pageview {
     Self {
       id: Uuid::new_v4().to_string(),
       site_id: payload.site_id.unwrap_or_else(|| "default".to_string()),
-      url: payload.url,
-      path,
-      referrer: payload.referrer.filter(|r| !r.trim().is_empty()),
-      utm_source: payload.utm_source.or_else(|| query_param("utm_source")),
-      utm_medium: payload.utm_medium.or_else(|| query_param("utm_medium")),
-      utm_campaign: payload.utm_campaign.or_else(|| query_param("utm_campaign")),
-      utm_content: payload.utm_content.or_else(|| query_param("utm_content")),
-      utm_term: payload.utm_term.or_else(|| query_param("utm_term")),
+      url: truncate_string(payload.url, MAX_URL_LEN),
+      path: truncate_string(path, MAX_URL_LEN),
+      referrer: payload
+        .referrer
+        .filter(|r| !r.trim().is_empty())
+        .map(|r| truncate_string(r, MAX_REFERRER_LEN)),
+      utm_source: payload
+        .utm_source
+        .or_else(|| query_param("utm_source"))
+        .map(|v| truncate_string(v, MAX_UTM_LEN)),
+      utm_medium: payload
+        .utm_medium
+        .or_else(|| query_param("utm_medium"))
+        .map(|v| truncate_string(v, MAX_UTM_LEN)),
+      utm_campaign: payload
+        .utm_campaign
+        .or_else(|| query_param("utm_campaign"))
+        .map(|v| truncate_string(v, MAX_UTM_LEN)),
+      utm_content: payload
+        .utm_content
+        .or_else(|| query_param("utm_content"))
+        .map(|v| truncate_string(v, MAX_UTM_LEN)),
+      utm_term: payload
+        .utm_term
+        .or_else(|| query_param("utm_term"))
+        .map(|v| truncate_string(v, MAX_UTM_LEN)),
       user_agent: ua,
       device_type,
       browser,
       os,
       country,
-      timezone: payload.timezone,
+      timezone: payload
+        .timezone
+        .map(|v| truncate_string(v, MAX_TIMEZONE_LEN)),
       screen_width: payload.screen_width,
       screen_height: payload.screen_height,
       is_unique_visitor: if is_unique { 1 } else { 0 },
-      duration_ms: payload.duration_ms,
-      scroll_depth: payload.scroll_depth,
+      duration_ms: clamp_duration_ms(payload.duration_ms),
+      scroll_depth: clamp_scroll_depth(payload.scroll_depth),
       timestamp: Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
       exit_page: payload.exit_page.unwrap_or(0),
     }
