@@ -287,15 +287,22 @@ async fn mfa_setup_start(
   PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
-  let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
-    .bind(&auth.user_id)
-    .fetch_one(&state.db.pool)
-    .await?;
+  let (username, mfa_enabled): (String, i64) =
+    sqlx::query_as("SELECT username, mfa_enabled FROM users WHERE id = ?")
+      .bind(&auth.user_id)
+      .fetch_one(&state.db.pool)
+      .await?;
+
+  if mfa_enabled != 0 {
+    return Err(AppError::BadRequest(
+      "MFA is already enabled. Disable it with your password before re-enrolling.".to_string(),
+    ));
+  }
 
   let secret = generate_totp_secret();
   let qr = generate_qr_data_uri(&username, &secret).map_err(AppError::Internal)?;
 
-  sqlx::query("UPDATE users SET totp_secret = ?, mfa_enabled = 0 WHERE id = ?")
+  sqlx::query("UPDATE users SET pending_totp_secret = ? WHERE id = ?")
     .bind(&secret)
     .bind(&auth.user_id)
     .execute(&state.db.pool)
@@ -328,7 +335,7 @@ async fn mfa_setup_confirm(
   Form(form): Form<MfaConfirmForm>,
 ) -> Result<Html<String>, AppError> {
   let (username, secret): (String, Option<String>) =
-    sqlx::query_as("SELECT username, totp_secret FROM users WHERE id = ?")
+    sqlx::query_as("SELECT username, pending_totp_secret FROM users WHERE id = ?")
       .bind(&auth.user_id)
       .fetch_one(&state.db.pool)
       .await?;
@@ -343,10 +350,13 @@ async fn mfa_setup_confirm(
     ));
   }
 
-  sqlx::query("UPDATE users SET mfa_enabled = 1 WHERE id = ?")
-    .bind(&auth.user_id)
-    .execute(&state.db.pool)
-    .await?;
+  sqlx::query(
+    "UPDATE users SET totp_secret = ?, pending_totp_secret = NULL, mfa_enabled = 1, totp_last_step = NULL WHERE id = ?",
+  )
+  .bind(&secret)
+  .bind(&auth.user_id)
+  .execute(&state.db.pool)
+  .await?;
 
   let codes = replace_recovery_codes(&state.db.pool, &auth.user_id).await?;
   delete_user_sessions_except(&state.db.pool, &auth.user_id, Some(&auth.session_id)).await?;
@@ -421,7 +431,9 @@ async fn mfa_disable(
     return Err(AppError::Unauthorized);
   }
 
-  sqlx::query("UPDATE users SET totp_secret = NULL, mfa_enabled = 0 WHERE id = ?")
+  sqlx::query(
+    "UPDATE users SET totp_secret = NULL, pending_totp_secret = NULL, mfa_enabled = 0, totp_last_step = NULL WHERE id = ?",
+  )
     .bind(&auth.user_id)
     .execute(&state.db.pool)
     .await?;
