@@ -47,9 +47,23 @@ pub async fn seed_admin_user(db: &Database, config: &Config) -> anyhow::Result<(
   return Ok(());
 }
 
+pub const MIN_SECRET_KEY_LEN: usize = 32;
+
+pub fn is_strong_secret_key(key: &str) -> bool {
+  key.len() >= MIN_SECRET_KEY_LEN
+}
+
 pub async fn get_secret_key(config: &Config) -> Key {
   match &config.secret_key {
     Some(k) => {
+      if !is_strong_secret_key(k) {
+        warn!(
+          "SECRET_KEY is shorter than {} bytes ({} bytes). Rotate SECRET_KEY to a random string of at least {} bytes.",
+          MIN_SECRET_KEY_LEN,
+          k.len(),
+          MIN_SECRET_KEY_LEN
+        );
+      }
       let digest = Sha512::digest(k.as_bytes());
       let mut bytes = [0u8; 64];
       bytes.copy_from_slice(&digest);
@@ -87,5 +101,17 @@ pub async fn handle_graceful_shutdown() {
   tokio::select! {
       _ = ctrl_c => { info!("Received Ctrl+C, shutting down..."); },
       _ = terminate => { info!("Received SIGTERM, shutting down..."); },
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::is_strong_secret_key;
+
+  #[test]
+  fn secret_key_strength_requires_32_bytes() {
+    assert!(!is_strong_secret_key("short"));
+    assert!(!is_strong_secret_key(&"a".repeat(31)));
+    assert!(is_strong_secret_key(&"a".repeat(32)));
   }
 }
