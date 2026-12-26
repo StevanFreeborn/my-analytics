@@ -223,3 +223,34 @@ async fn public_dashboard_validates_custom_dates_and_rate_limits() {
     .unwrap();
   assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn export_applies_filters_and_streams_rows() {
+  let (app, state) = common::test_app_with_state().await;
+  let cookie = common::login_cookie(&app).await;
+
+  sqlx::query(
+    "INSERT INTO pageviews (id, site_id, url, path, timestamp) VALUES \
+     ('e1', 'default', 'https://example.com/only-this', '/only-this', datetime('now')), \
+     ('e2', 'default', 'https://example.com/other', '/other', datetime('now'))",
+  )
+  .execute(&state.db.pool)
+  .await
+  .unwrap();
+
+  let res = app
+    .oneshot(
+      Request::builder()
+        .uri("/api/export/csv?site=default&range=7d&path=/only-this")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::OK);
+  let csv =
+    String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+  assert!(csv.contains("/only-this"));
+  assert!(!csv.contains("/other"));
+}
