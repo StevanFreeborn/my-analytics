@@ -331,3 +331,148 @@ async fn tracker_js_supports_ma_ignore_opt_out() {
   let js = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
   assert!(js.contains("ma_ignore"));
 }
+
+#[tokio::test]
+async fn pixel_drops_unknown_site_and_rate_limits() {
+  let (app, state) = common::test_app_with_state().await;
+
+  let res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri("/api/pixel.gif?s=no-such-site&u=https%3A%2F%2Fexample.com%2Fghost")
+        .header(header::USER_AGENT, "Mozilla/5.0 Safari/605.1.15")
+        .header("x-forwarded-for", "198.51.100.10")
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::OK);
+
+  let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pageviews")
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  assert_eq!(count, 0);
+
+  for _ in 0..120 {
+    let _ = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri("/api/pixel.gif?s=default&u=https%3A%2F%2Fexample.com%2Fok")
+          .header(header::USER_AGENT, "Mozilla/5.0 Safari/605.1.15")
+          .header("x-forwarded-for", "198.51.100.11")
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+  }
+
+  let limited = app
+    .oneshot(
+      Request::builder()
+        .uri("/api/pixel.gif?s=default&u=https%3A%2F%2Fexample.com%2Fextra")
+        .header(header::USER_AGENT, "Mozilla/5.0 Safari/605.1.15")
+        .header("x-forwarded-for", "198.51.100.11")
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn update_pageview_clamps_duration_and_scroll_depth() {
+  let (app, state) = common::test_app_with_state().await;
+
+  let pv_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .body(Body::from(
+          json!({ "site_id": "default", "url": "https://example.com/clamp" }).to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  let body: serde_json::Value =
+    serde_json::from_slice(&pv_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+  let id = body["id"].as_str().unwrap();
+
+  let upd = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview/update")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+          json!({
+            "id": id,
+            "duration_ms": 999_999_999_999i64,
+            "scroll_depth": 1_000_000i64
+          })
+          .to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(upd.status(), StatusCode::NO_CONTENT);
+
+  let (duration_ms, scroll_depth): (i64, i64) =
+    sqlx::query_as("SELECT duration_ms, scroll_depth FROM pageviews WHERE id = ?")
+      .bind(id)
+      .fetch_one(&state.db.pool)
+      .await
+      .unwrap();
+  assert_eq!(duration_ms, 86_400_000);
+  assert_eq!(scroll_depth, 100);
+}
+
+#[tokio::test]
+async fn ingest_rejects_oversize_body_and_non_http_url() {
+  let app = common::test_app().await;
+
+  let big = "a".repeat(20 * 1024);
+  let oversize_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .body(Body::from(
+          json!({ "site_id": "default", "url": format!("https://example.com/{big}") }).to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(oversize_res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+  let bad_scheme = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .body(Body::from(
+          json!({ "site_id": "default", "url": "javascript:alert(1)" }).to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(bad_scheme.status(), StatusCode::BAD_REQUEST);
+}

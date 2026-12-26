@@ -2,6 +2,11 @@ use chrono::Utc;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::models::pageview::{MAX_REFERRER_LEN, MAX_URL_LEN, truncate_string};
+
+const MAX_EVENT_NAME_LEN: usize = 128;
+const MAX_METADATA_LEN: usize = 4096;
+
 #[derive(Debug, Deserialize)]
 pub struct EventPayload {
   pub site_id: Option<String>,
@@ -30,17 +35,23 @@ impl Event {
       .unwrap_or_else(|_| "/".to_string());
 
     let metadata = match payload.metadata {
-      Some(v) => Some(serde_json::to_string(&v)?),
+      Some(v) => Some(truncate_string(
+        serde_json::to_string(&v)?,
+        MAX_METADATA_LEN,
+      )),
       None => None,
     };
 
     Ok(Self {
       id: Uuid::new_v4().to_string(),
       site_id: payload.site_id.unwrap_or_else(|| "default".to_string()),
-      event_name: payload.event_name,
-      url: payload.url,
-      path,
-      referrer: payload.referrer.filter(|r| !r.trim().is_empty()),
+      event_name: truncate_string(payload.event_name, MAX_EVENT_NAME_LEN),
+      url: truncate_string(payload.url, MAX_URL_LEN),
+      path: truncate_string(path, MAX_URL_LEN),
+      referrer: payload
+        .referrer
+        .filter(|r| !r.trim().is_empty())
+        .map(|r| truncate_string(r, MAX_REFERRER_LEN)),
       metadata,
       timestamp: Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
     })
