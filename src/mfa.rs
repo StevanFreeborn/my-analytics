@@ -43,14 +43,40 @@ pub fn generate_current_code(username: &str, secret_base32: &str) -> anyhow::Res
 }
 
 pub fn verify_totp_code(username: &str, secret_base32: &str, code: &str) -> bool {
+  verify_totp_code_with_step(username, secret_base32, code, None).is_some()
+}
+
+pub fn verify_totp_code_with_step(
+  username: &str,
+  secret_base32: &str,
+  code: &str,
+  last_step: Option<i64>,
+) -> Option<i64> {
   let cleaned: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
   if cleaned.len() != 6 {
-    return false;
+    return None;
   }
-  let Ok(totp) = build_totp(username, secret_base32) else {
-    return false;
-  };
-  totp.check_current(&cleaned).unwrap_or(false)
+  let totp = build_totp(username, secret_base32).ok()?;
+  let now_secs = Utc::now().timestamp() as u64;
+  let current_step = (now_secs / 30) as i64;
+
+  for offset in [-1i64, 0, 1] {
+    let candidate_step = current_step + offset;
+    if candidate_step < 0 {
+      continue;
+    }
+    if let Some(prev) = last_step
+      && candidate_step <= prev
+    {
+      continue;
+    }
+    let step_time = (candidate_step as u64) * 30;
+    if totp.generate(step_time) == cleaned {
+      return Some(candidate_step);
+    }
+  }
+
+  None
 }
 
 pub fn generate_recovery_codes(count: usize) -> Vec<String> {
@@ -135,10 +161,12 @@ pub async fn reset_mfa_for_user(pool: &SqlitePool, username: &str) -> Result<boo
     return Ok(false);
   };
 
-  sqlx::query("UPDATE users SET totp_secret = NULL, mfa_enabled = 0 WHERE id = ?")
-    .bind(&user_id)
-    .execute(pool)
-    .await?;
+  sqlx::query(
+    "UPDATE users SET totp_secret = NULL, mfa_enabled = 0, totp_last_step = NULL WHERE id = ?",
+  )
+  .bind(&user_id)
+  .execute(pool)
+  .await?;
 
   sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
     .bind(&user_id)

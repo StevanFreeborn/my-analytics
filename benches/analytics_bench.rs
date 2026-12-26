@@ -49,6 +49,8 @@ async fn bench_state() -> AppState {
     visitor_tracker: VisitorTracker::new(),
     geoip: GeoIpResolver::from_path(None),
     login_limiter: RateLimiter::new(100_000, Duration::from_secs(60)),
+    user_login_limiter: RateLimiter::new(100_000, Duration::from_secs(900)),
+    user_mfa_limiter: RateLimiter::new(100_000, Duration::from_secs(900)),
     ingest_limiter: RateLimiter::new(1_000_000, Duration::from_secs(60)),
   })
 }

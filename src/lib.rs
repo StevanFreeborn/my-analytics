@@ -35,6 +35,8 @@ pub struct AppStateInner {
   pub visitor_tracker: VisitorTracker,
   pub geoip: GeoIpResolver,
   pub login_limiter: RateLimiter,
+  pub user_login_limiter: RateLimiter,
+  pub user_mfa_limiter: RateLimiter,
   pub ingest_limiter: RateLimiter,
 }
 
