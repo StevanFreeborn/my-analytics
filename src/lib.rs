@@ -38,6 +38,8 @@ pub struct AppStateInner {
   pub user_login_limiter: RateLimiter,
   pub user_mfa_limiter: RateLimiter,
   pub ingest_limiter: RateLimiter,
+  pub public_dashboard_limiter: RateLimiter,
+  pub dashboard_cache: analytics::metrics::DashboardCache,
 }
 
 pub fn build_app(state: AppState) -> Router {

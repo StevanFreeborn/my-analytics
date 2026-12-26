@@ -84,6 +84,42 @@ pub struct DashboardData {
   pub events: Vec<EventRow>,
 }
 
+pub struct DashboardCache {
+  ttl: std::time::Duration,
+  max_entries: usize,
+  entries: std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, DashboardData)>>,
+}
+
+impl DashboardCache {
+  pub fn new(ttl: std::time::Duration, max_entries: usize) -> Self {
+    Self {
+      ttl,
+      max_entries,
+      entries: std::sync::Mutex::new(std::collections::HashMap::new()),
+    }
+  }
+
+  pub fn get(&self, key: &str) -> Option<DashboardData> {
+    let now = std::time::Instant::now();
+    let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+      .get(key)
+      .filter(|(exp, _)| *exp > now)
+      .map(|(_, data)| data.clone())
+  }
+
+  pub fn insert(&self, key: String, data: DashboardData) {
+    let now = std::time::Instant::now();
+    let mut guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.len() >= self.max_entries {
+      guard.retain(|_, (exp, _)| *exp > now);
+    }
+    if guard.len() < self.max_entries {
+      guard.insert(key, (now + self.ttl, data));
+    }
+  }
+}
+
 pub async fn load_dashboard(
   pool: &SqlitePool,
   filter: &QueryFilter,
