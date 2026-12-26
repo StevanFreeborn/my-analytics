@@ -12,7 +12,9 @@ use uuid::Uuid;
 
 use crate::{
   AppState,
-  auth::{AuthUser, CsrfToken, delete_user_sessions_except, hash_password, verify_password},
+  auth::{
+    AuthUser, CsrfToken, delete_user_sessions_except, hash_password_async, verify_password_async,
+  },
   error::AppError,
   mfa::{
     generate_qr_data_uri, generate_totp_secret, replace_recovery_codes, replace_recovery_codes_tx,
@@ -163,11 +165,11 @@ async fn change_password(
     .fetch_one(&state.db.pool)
     .await?;
 
-  if !verify_password(&form.current_password, &current_hash) {
+  if !verify_password_async(form.current_password, current_hash).await {
     return Err(AppError::Unauthorized);
   }
 
-  let new_hash = hash_password(&form.new_password)?;
+  let new_hash = hash_password_async(form.new_password).await?;
   let now = Utc::now().to_rfc3339();
 
   sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
@@ -314,7 +316,12 @@ async fn mfa_setup_start(
   }
 
   let secret = generate_totp_secret();
-  let qr = generate_qr_data_uri(&username, &secret).map_err(AppError::Internal)?;
+  let qr_username = username.clone();
+  let qr_secret = secret.clone();
+  let qr = tokio::task::spawn_blocking(move || generate_qr_data_uri(&qr_username, &qr_secret))
+    .await
+    .map_err(|e| AppError::Internal(anyhow::anyhow!("QR task failed: {e}")))?
+    .map_err(AppError::Internal)?;
 
   sqlx::query("UPDATE users SET pending_totp_secret = ? WHERE id = ?")
     .bind(&secret)
@@ -418,7 +425,7 @@ async fn mfa_regenerate_recovery_codes(
     .fetch_one(&state.db.pool)
     .await?;
 
-  if !verify_password(&form.current_password, &current_hash) {
+  if !verify_password_async(form.current_password, current_hash).await {
     return Err(AppError::Unauthorized);
   }
 
@@ -452,7 +459,7 @@ async fn mfa_disable(
     .fetch_one(&state.db.pool)
     .await?;
 
-  if !verify_password(&form.current_password, &current_hash) {
+  if !verify_password_async(form.current_password, current_hash).await {
     return Err(AppError::Unauthorized);
   }
 
