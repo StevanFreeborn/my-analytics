@@ -161,3 +161,65 @@ async fn export_csv_and_json_return_filtered_pageviews() {
   assert_eq!(rows.len(), 1);
   assert_eq!(rows[0]["path"], "/hello");
 }
+
+#[tokio::test]
+async fn public_dashboard_validates_custom_dates_and_rate_limits() {
+  let (app, state) = common::test_app_with_state().await;
+
+  sqlx::query("UPDATE sites SET public_dashboard = 1 WHERE id = 'default'")
+    .execute(&state.db.pool)
+    .await
+    .unwrap();
+
+  let bad_date = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri("/public/localhost?range=custom&start=not-a-date&end=2026-01-01")
+        .header("x-forwarded-for", "198.51.100.200")
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(bad_date.status(), StatusCode::BAD_REQUEST);
+
+  let huge_range = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri("/public/localhost?range=custom&start=2020-01-01&end=2026-01-01")
+        .header("x-forwarded-for", "198.51.100.200")
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(huge_range.status(), StatusCode::BAD_REQUEST);
+
+  for _ in 0..60 {
+    let _ = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri("/public/localhost?range=7d")
+          .header("x-forwarded-for", "198.51.100.201")
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+  }
+
+  let limited = app
+    .oneshot(
+      Request::builder()
+        .uri("/public/localhost?range=7d")
+        .header("x-forwarded-for", "198.51.100.201")
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+}

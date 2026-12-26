@@ -57,6 +57,11 @@ pub async fn test_app_with_state() -> (Router, AppState) {
     user_login_limiter: RateLimiter::new(10, Duration::from_secs(900)),
     user_mfa_limiter: RateLimiter::new(5, Duration::from_secs(900)),
     ingest_limiter: RateLimiter::new(120, Duration::from_secs(60)),
+    public_dashboard_limiter: RateLimiter::new(60, Duration::from_secs(60)),
+    dashboard_cache: my_analytics::analytics::metrics::DashboardCache::new(
+      Duration::from_secs(30),
+      256,
+    ),
   });
 
   (build_app(state.clone()), state)

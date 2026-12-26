@@ -1,10 +1,11 @@
 use axum::{
   Extension, Router,
   extract::{Path, Query, State},
+  http::HeaderMap,
   response::Html,
   routing::get,
 };
-use chrono::{Duration, Utc};
+use chrono::{Duration, NaiveDate, Utc};
 use minijinja::context;
 use serde::Deserialize;
 
@@ -17,6 +18,7 @@ use crate::{
   },
   auth::CsrfToken,
   error::AppError,
+  privacy::{PeerIp, extract_client_ip},
   routes::sites::Site,
 };
 
@@ -34,6 +36,45 @@ pub struct DashboardQuery {
 }
 
 impl DashboardQuery {
+  pub fn validate(&self) -> Result<(), AppError> {
+    if self.range.as_deref() == Some("custom") {
+      let today = Utc::now().date_naive();
+      let start_date = match self.start.as_deref().filter(|s| !s.is_empty()) {
+        Some(s) => NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| {
+          AppError::BadRequest("Invalid start date, expected YYYY-MM-DD".to_string())
+        })?,
+        None => today - Duration::days(7),
+      };
+      let end_date = match self.end.as_deref().filter(|s| !s.is_empty()) {
+        Some(s) => NaiveDate::parse_from_str(s, "%Y-%m-%d")
+          .map_err(|_| AppError::BadRequest("Invalid end date, expected YYYY-MM-DD".to_string()))?,
+        None => today,
+      };
+      let span = (end_date - start_date).num_days();
+      if !(0..=366).contains(&span) {
+        return Err(AppError::BadRequest(
+          "Custom date range must be between 0 and 366 days".to_string(),
+        ));
+      }
+    }
+    Ok(())
+  }
+
+  fn cache_key(&self, site_id: &str) -> String {
+    format!(
+      "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+      site_id,
+      self.range.as_deref().unwrap_or("7d"),
+      self.start.as_deref().unwrap_or(""),
+      self.end.as_deref().unwrap_or(""),
+      self.path.as_deref().unwrap_or(""),
+      self.referrer.as_deref().unwrap_or(""),
+      self.country.as_deref().unwrap_or(""),
+      self.device.as_deref().unwrap_or(""),
+      self.utm_source.as_deref().unwrap_or(""),
+    )
+  }
+
   pub fn to_filter(&self, site_id: &str) -> QueryFilter {
     let now = Utc::now();
     let range = self.range.as_deref().unwrap_or("7d");
@@ -101,9 +142,20 @@ pub fn public_router() -> Router<AppState> {
 
 async fn public_dashboard_page(
   State(state): State<AppState>,
+  PeerIp(peer_ip): PeerIp,
+  headers: HeaderMap,
   Path(domain): Path<String>,
   Query(q): Query<DashboardQuery>,
 ) -> Result<Html<String>, AppError> {
+  let ip_str = extract_client_ip(&headers, peer_ip, &state.config)
+    .map(|ip| ip.to_string())
+    .unwrap_or_else(|| "unknown".to_string());
+  if !state.public_dashboard_limiter.allow(&ip_str) {
+    return Err(AppError::TooManyRequests);
+  }
+
+  q.validate()?;
+
   let site = sqlx::query_as::<_, Site>(
     "SELECT id, domain, public_dashboard, created_at FROM sites WHERE domain = ? AND public_dashboard = 1",
   )
@@ -113,7 +165,14 @@ async fn public_dashboard_page(
   .ok_or(AppError::NotFound)?;
 
   let filter = q.to_filter(&site.id);
-  let data = load_dashboard(&state.db.pool, &filter).await?;
+  let cache_key = q.cache_key(&site.id);
+  let data = if let Some(cached) = state.dashboard_cache.get(&cache_key) {
+    cached
+  } else {
+    let loaded = load_dashboard(&state.db.pool, &filter).await?;
+    state.dashboard_cache.insert(cache_key, loaded.clone());
+    loaded
+  };
   let range = q.range.as_deref().unwrap_or("7d");
 
   let html = state.templates.render(
@@ -167,6 +226,8 @@ async fn dashboard_page(
   Extension(csrf): Extension<CsrfToken>,
   Query(q): Query<DashboardQuery>,
 ) -> Result<Html<String>, AppError> {
+  q.validate()?;
+
   let sites = sqlx::query_as::<_, Site>(
     "SELECT id, domain, public_dashboard, created_at FROM sites ORDER BY created_at ASC",
   )

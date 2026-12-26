@@ -23,6 +23,7 @@ async fn stats_json(
   State(state): State<AppState>,
   Query(q): Query<DashboardQuery>,
 ) -> Result<Json<Value>, AppError> {
+  q.validate()?;
   let site_id = q.site.clone().unwrap_or_else(|| "default".to_string());
   let filter = q.to_filter(&site_id);
   let data = load_dashboard(&state.db.pool, &filter).await?;

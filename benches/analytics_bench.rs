@@ -52,6 +52,11 @@ async fn bench_state() -> AppState {
     user_login_limiter: RateLimiter::new(100_000, Duration::from_secs(900)),
     user_mfa_limiter: RateLimiter::new(100_000, Duration::from_secs(900)),
     ingest_limiter: RateLimiter::new(1_000_000, Duration::from_secs(60)),
+    public_dashboard_limiter: RateLimiter::new(100_000, Duration::from_secs(60)),
+    dashboard_cache: my_analytics::analytics::metrics::DashboardCache::new(
+      Duration::from_secs(30),
+      256,
+    ),
   })
 }
 
