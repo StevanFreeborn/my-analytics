@@ -201,3 +201,103 @@ async fn add_site_rejects_invalid_domain_and_uses_data_confirm() {
   assert!(!html.contains("onsubmit="));
   assert!(html.contains("data-confirm="));
 }
+
+#[tokio::test]
+async fn delete_site_cascades_data_forbids_default_and_404s_missing() {
+  let (app, state) = common::test_app_with_state().await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
+
+  let default_del = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/sites/default/delete")
+        .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(default_del.status(), StatusCode::BAD_REQUEST);
+
+  let missing_del = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/sites/nonexistent/delete")
+        .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(missing_del.status(), StatusCode::NOT_FOUND);
+
+  let _ = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/sites")
+        .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("domain=cascade.example.com"))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+
+  let site_id: String =
+    sqlx::query_scalar("SELECT id FROM sites WHERE domain = 'cascade.example.com'")
+      .fetch_one(&state.db.pool)
+      .await
+      .unwrap();
+
+  sqlx::query(
+    "INSERT INTO pageviews (id, site_id, url, path, timestamp) VALUES ('pv-1', ?, 'https://cascade.example.com/', '/', datetime('now'))",
+  )
+  .bind(&site_id)
+  .execute(&state.db.pool)
+  .await
+  .unwrap();
+
+  sqlx::query(
+    "INSERT INTO events (id, site_id, event_name, url, path, timestamp) VALUES ('ev-1', ?, 'click', 'https://cascade.example.com/', '/', datetime('now'))",
+  )
+  .bind(&site_id)
+  .execute(&state.db.pool)
+  .await
+  .unwrap();
+
+  let del = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri(format!("/sites/{site_id}/delete"))
+        .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(del.status(), StatusCode::SEE_OTHER);
+
+  let pv_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pageviews WHERE site_id = ?")
+    .bind(&site_id)
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  let ev_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM events WHERE site_id = ?")
+    .bind(&site_id)
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  assert_eq!(pv_count, 0);
+  assert_eq!(ev_count, 0);
+}
