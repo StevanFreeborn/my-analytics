@@ -72,7 +72,7 @@
 &gt;&lt;/script&gt;</code></pre>
                 </td>
                 <td>
-                  <form method="post" action="/sites/{{ site.id }}/delete" onsubmit="return confirm('Delete {{ site.domain }}? This cannot be undone.');">
+                  <form method="post" action="/sites/{{ site.id }}/delete" data-confirm="Delete {{ site.domain }}? This cannot be undone.">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                     <button type="submit" class="danger">Delete</button>
                   </form>

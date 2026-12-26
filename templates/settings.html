@@ -73,7 +73,7 @@
                   <td>{{ key.name }}</td>
                   <td><code>{{ key.key_prefix }}...</code></td>
                   <td>
-                    <form method="post" action="/settings/api-keys/{{ key.id }}/delete" onsubmit="return confirm('Revoke API key {{ key.name }}?');">
+                    <form method="post" action="/settings/api-keys/{{ key.id }}/delete" data-confirm="Revoke API key {{ key.name }}?">
                       <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                       <button type="submit" class="danger">Revoke</button>
                     </form>
@@ -101,7 +101,7 @@
             <button type="submit">Regenerate recovery codes</button>
           </form>
         </div>
-        <form method="post" action="/settings/mfa/disable" class="inline-form" onsubmit="return confirm('Disable two-factor authentication?');">
+        <form method="post" action="/settings/mfa/disable" class="inline-form" data-confirm="Disable two-factor authentication?">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <input type="password" name="current_password" placeholder="Current password" required />
           <button type="submit" class="danger">Disable MFA</button>
@@ -166,7 +166,7 @@
                 <td><code>{{ item.ip }}</code></td>
                 <td class="muted">{{ item.label }}</td>
                 <td>
-                  <form method="post" action="/settings/ignored-ips/{{ item.id }}/delete" onsubmit="return confirm('Remove {{ item.ip }} from ignored IPs?');">
+                  <form method="post" action="/settings/ignored-ips/{{ item.id }}/delete" data-confirm="Remove {{ item.ip }} from ignored IPs?">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                     <button type="submit" class="danger">Remove</button>
                   </form>
