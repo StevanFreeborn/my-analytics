@@ -27,7 +27,7 @@ EXPOSE 3000
 ENV HOST=0.0.0.0
 ENV PORT=3000
 ENV DATABASE_URL=sqlite:///app/data/my-analytics.db
-ENV RUST_LOG=my_analytics=debug,tower_http=debug
+ENV RUST_LOG=my_analytics=info,tower_http=info
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD [ "sh", "-c", "wget -qO- http://localhost:3000/health > /dev/null 2>&1 || exit 1" ]
