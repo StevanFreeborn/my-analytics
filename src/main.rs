@@ -44,20 +44,24 @@ fn main() -> anyhow::Result<()> {
 
   #[cfg(windows)]
   if args.iter().any(|arg| arg == "--service") {
-    return windows_service::imp::run(|shutdown_rx| {
-      let rt = tokio::runtime::Runtime::new().expect("failed to create tokio runtime");
-      let _ = rt.block_on(run_server(async move {
-        let _ = shutdown_rx.await;
-      }));
+    return windows_service::imp::run(|shutdown_rx, on_ready| {
+      let rt = tokio::runtime::Runtime::new()?;
+      rt.block_on(run_server(
+        async move {
+          let _ = shutdown_rx.await;
+        },
+        Some(on_ready),
+      ))
     });
   }
 
   let rt = tokio::runtime::Runtime::new()?;
-  rt.block_on(run_server(setup::handle_graceful_shutdown()))
+  rt.block_on(run_server(setup::handle_graceful_shutdown(), None))
 }
 
 async fn run_server(
   shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+  on_ready: Option<Box<dyn FnOnce() + Send>>,
 ) -> anyhow::Result<()> {
   dotenvy::dotenv().ok();
 
@@ -155,6 +159,9 @@ async fn run_server(
 
   let bind_addr = format!("{}:{}", config.host, config.port);
   let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
+  if let Some(on_ready) = on_ready {
+    on_ready();
+  }
   info!("Starting server on http://{}", bind_addr);
 
   axum::serve(
