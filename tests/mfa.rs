@@ -82,8 +82,8 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
     .split("<code>")
     .skip(1)
     .filter_map(|part| part.split("</code>").next())
-    .find(|s| s.len() == 9 && s.as_bytes()[4] == b'-')
-    .expect("expected XXXX-XXXX recovery code in response")
+    .find(|s| s.len() == 11 && s.as_bytes()[5] == b'-')
+    .expect("expected XXXXX-XXXXX recovery code in response")
     .to_string();
 
   let (csrf_cookie, csrf_token) = common::fetch_csrf(&app).await;
