@@ -338,9 +338,16 @@ pub fn is_bot(ua: &str) -> bool {
 pub fn parse_user_agent(ua: &str) -> (String, String, String) {
   let lower = ua.to_ascii_lowercase();
 
-  let device_type = if lower.contains("ipad") || lower.contains("tablet") {
+  let device_type = if lower.contains("ipad")
+    || lower.contains("tablet")
+    || (lower.contains("android") && !lower.contains("mobile"))
+  {
     "Tablet"
-  } else if lower.contains("mobile") || lower.contains("iphone") || lower.contains("android") {
+  } else if lower.contains("mobile")
+    || lower.contains("iphone")
+    || lower.contains("ipod")
+    || lower.contains("android")
+  {
     "Mobile"
   } else {
     "Desktop"
@@ -350,7 +357,7 @@ pub fn parse_user_agent(ua: &str) -> (String, String, String) {
     "Edge"
   } else if lower.contains("opr/") || lower.contains("opera") {
     "Opera"
-  } else if lower.contains("firefox/") {
+  } else if lower.contains("firefox/") || lower.contains("fxios/") {
     "Firefox"
   } else if lower.contains("chrome/") || lower.contains("crios/") {
     "Chrome"
@@ -362,7 +369,14 @@ pub fn parse_user_agent(ua: &str) -> (String, String, String) {
 
   let os = if lower.contains("windows") {
     "Windows"
-  } else if lower.contains("iphone") || lower.contains("ipad") || lower.contains("ios") {
+  } else if lower.contains("iphone")
+    || lower.contains("ipad")
+    || lower.contains("ipod")
+    || lower.contains("cpu os")
+    || lower.contains("iphone os")
+    || lower.contains("crios/")
+    || lower.contains("fxios/")
+  {
     "iOS"
   } else if lower.contains("android") {
     "Android"
@@ -483,5 +497,43 @@ mod tests {
 
     assert!(decompress_gzip_bounded(&gz, 2048).is_ok());
     assert!(decompress_gzip_bounded(&gz, 512).is_err());
+  }
+
+  #[test]
+  fn parse_user_agent_avoids_ios_substring_false_positives_and_detects_android_tablets() {
+    let (device, browser, os) = parse_user_agent(
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Bios/1.0 Chrome/120.0.0.0 Safari/537.36",
+    );
+    assert_eq!(
+      (device.as_str(), browser.as_str(), os.as_str()),
+      ("Desktop", "Chrome", "Linux")
+    );
+
+    let (_, _, os) = parse_user_agent("KudosClient/1.0");
+    assert_eq!(os, "Other");
+
+    let (device, browser, os) = parse_user_agent(
+      "Mozilla/5.0 (Linux; Android 13; SM-X900) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    );
+    assert_eq!(
+      (device.as_str(), browser.as_str(), os.as_str()),
+      ("Tablet", "Chrome", "Android")
+    );
+
+    let (device, browser, os) = parse_user_agent(
+      "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    );
+    assert_eq!(
+      (device.as_str(), browser.as_str(), os.as_str()),
+      ("Mobile", "Chrome", "Android")
+    );
+
+    let (device, browser, os) = parse_user_agent(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.0.0 Mobile/15E148 Safari/604.1",
+    );
+    assert_eq!(
+      (device.as_str(), browser.as_str(), os.as_str()),
+      ("Mobile", "Chrome", "iOS")
+    );
   }
 }
