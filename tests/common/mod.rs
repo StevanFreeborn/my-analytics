@@ -18,6 +18,7 @@ use my_analytics::{
   setup, templates,
 };
 
+#[allow(dead_code)]
 pub async fn test_app() -> Router {
   let (app, _) = test_app_with_state().await;
   app

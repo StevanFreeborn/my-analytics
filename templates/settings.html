@@ -22,6 +22,13 @@
         {% if new_token %}
         <p style="margin: 0.5rem 0 0;">New API key: <code>{{ new_token }}</code></p>
         {% endif %}
+        {% if recovery_codes %}
+        <div style="margin-top: 0.75rem; display: flex; flex-wrap: wrap; gap: 0.5rem;">
+          {% for code in recovery_codes %}
+          <code>{{ code }}</code>
+          {% endfor %}
+        </div>
+        {% endif %}
       </section>
       {% endif %}
 
@@ -76,6 +83,43 @@
           </div>
         </section>
       </div>
+
+      <section class="card">
+        <h2>Two-Factor Authentication (MFA)</h2>
+        {% if mfa_enabled %}
+        <p class="muted" style="margin: 0 0 1rem;">
+          Status: <strong>Enabled</strong> ({{ remaining_recovery_codes }} unused recovery codes remaining).
+        </p>
+        <div class="inline-form" style="margin-bottom: 1rem;">
+          <form method="post" action="/settings/mfa/recovery-codes" class="inline-form">
+            <input type="password" name="current_password" placeholder="Current password" required />
+            <button type="submit">Regenerate recovery codes</button>
+          </form>
+        </div>
+        <form method="post" action="/settings/mfa/disable" class="inline-form" onsubmit="return confirm('Disable two-factor authentication?');">
+          <input type="password" name="current_password" placeholder="Current password" required />
+          <button type="submit" class="danger">Disable MFA</button>
+        </form>
+        {% elif mfa_qr %}
+        <p class="muted" style="margin: 0 0 0.75rem;">
+          Scan this QR code with your authenticator app, or enter the secret manually: <code>{{ mfa_secret }}</code>
+        </p>
+        <div style="margin-bottom: 1rem;">
+          <img src="{{ mfa_qr }}" alt="TOTP QR code" style="width: 180px; height: 180px; background: #fff; padding: 6px;" />
+        </div>
+        <form method="post" action="/settings/mfa/confirm" class="inline-form">
+          <input type="text" name="code" placeholder="6-digit code" autocomplete="one-time-code" required />
+          <button type="submit" class="primary">Verify &amp; enable MFA</button>
+        </form>
+        {% else %}
+        <p class="muted" style="margin: 0 0 1rem;">
+          Add an authenticator app (TOTP) and single-use recovery codes to protect your account.
+        </p>
+        <form method="post" action="/settings/mfa/setup">
+          <button type="submit" class="primary">Set up authenticator app</button>
+        </form>
+        {% endif %}
+      </section>
 
       <section class="card">
         <h2>Ignored IPs</h2>

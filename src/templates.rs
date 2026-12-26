@@ -12,6 +12,10 @@ impl Templates {
     env.add_template("base.html", include_str!("../templates/base.html"))?;
     env.add_template("login.html", include_str!("../templates/login.html"))?;
     env.add_template(
+      "mfa_verify.html",
+      include_str!("../templates/mfa_verify.html"),
+    )?;
+    env.add_template(
       "dashboard.html",
       include_str!("../templates/dashboard.html"),
     )?;

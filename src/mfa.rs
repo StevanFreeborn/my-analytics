@@ -1,0 +1,149 @@
+use chrono::Utc;
+use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
+use totp_rs::{Algorithm, Secret, TOTP};
+use uuid::Uuid;
+
+pub const RECOVERY_CODE_COUNT: usize = 8;
+
+pub fn generate_totp_secret() -> String {
+  Secret::generate_secret().to_encoded().to_string()
+}
+
+fn build_totp(username: &str, secret_base32: &str) -> anyhow::Result<TOTP> {
+  let secret = Secret::Encoded(secret_base32.to_string())
+    .to_bytes()
+    .map_err(|e| anyhow::anyhow!("Invalid TOTP secret: {e}"))?;
+
+  TOTP::new(
+    Algorithm::SHA1,
+    6,
+    1,
+    30,
+    secret,
+    Some("My Analytics".to_string()),
+    username.to_string(),
+  )
+  .map_err(|e| anyhow::anyhow!("Failed to build TOTP: {e}"))
+}
+
+pub fn generate_qr_data_uri(username: &str, secret_base32: &str) -> anyhow::Result<String> {
+  let totp = build_totp(username, secret_base32)?;
+  let b64 = totp
+    .get_qr_base64()
+    .map_err(|e| anyhow::anyhow!("Failed to generate QR code: {e}"))?;
+  Ok(format!("data:image/png;base64,{b64}"))
+}
+
+pub fn generate_current_code(username: &str, secret_base32: &str) -> anyhow::Result<String> {
+  let totp = build_totp(username, secret_base32)?;
+  totp
+    .generate_current()
+    .map_err(|e| anyhow::anyhow!("Failed to generate TOTP code: {e}"))
+}
+
+pub fn verify_totp_code(username: &str, secret_base32: &str, code: &str) -> bool {
+  let cleaned: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+  if cleaned.len() != 6 {
+    return false;
+  }
+  let Ok(totp) = build_totp(username, secret_base32) else {
+    return false;
+  };
+  totp.check_current(&cleaned).unwrap_or(false)
+}
+
+pub fn generate_recovery_codes(count: usize) -> Vec<String> {
+  (0..count)
+    .map(|_| {
+      let raw = Uuid::new_v4()
+        .to_string()
+        .replace('-', "")
+        .to_ascii_uppercase();
+      format!("{}-{}", &raw[0..4], &raw[4..8])
+    })
+    .collect()
+}
+
+pub fn hash_recovery_code(code: &str) -> String {
+  let normalized: String = code
+    .chars()
+    .filter(|c| c.is_ascii_alphanumeric())
+    .map(|c| c.to_ascii_uppercase())
+    .collect();
+  let digest = Sha256::digest(normalized.as_bytes());
+  digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub async fn replace_recovery_codes(
+  pool: &SqlitePool,
+  user_id: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+  sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+
+  let codes = generate_recovery_codes(RECOVERY_CODE_COUNT);
+  let now = Utc::now().to_rfc3339();
+
+  for code in &codes {
+    let id = Uuid::new_v4().to_string();
+    let hash = hash_recovery_code(code);
+    sqlx::query(
+      "INSERT INTO recovery_codes (id, user_id, code_hash, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(user_id)
+    .bind(&hash)
+    .bind(&now)
+    .execute(pool)
+    .await?;
+  }
+
+  Ok(codes)
+}
+
+pub async fn consume_recovery_code(
+  pool: &SqlitePool,
+  user_id: &str,
+  code: &str,
+) -> Result<bool, sqlx::Error> {
+  let hash = hash_recovery_code(code);
+  let now = Utc::now().to_rfc3339();
+
+  let affected = sqlx::query(
+    "UPDATE recovery_codes SET used_at = ? WHERE user_id = ? AND code_hash = ? AND used_at IS NULL",
+  )
+  .bind(&now)
+  .bind(user_id)
+  .bind(&hash)
+  .execute(pool)
+  .await?
+  .rows_affected();
+
+  Ok(affected > 0)
+}
+
+pub async fn reset_mfa_for_user(pool: &SqlitePool, username: &str) -> Result<bool, sqlx::Error> {
+  let user_id: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE username = ?")
+    .bind(username)
+    .fetch_optional(pool)
+    .await?;
+
+  let Some(user_id) = user_id else {
+    return Ok(false);
+  };
+
+  sqlx::query("UPDATE users SET totp_secret = NULL, mfa_enabled = 0 WHERE id = ?")
+    .bind(&user_id)
+    .execute(pool)
+    .await?;
+
+  sqlx::query("DELETE FROM recovery_codes WHERE user_id = ?")
+    .bind(&user_id)
+    .execute(pool)
+    .await?;
+
+  Ok(true)
+}
