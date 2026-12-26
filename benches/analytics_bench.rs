@@ -12,7 +12,7 @@ use tower::ServiceExt;
 
 use my_analytics::{
   AppState, AppStateInner,
-  analytics::metrics::{QueryFilter, get_core_metrics},
+  analytics::metrics::{QueryFilter, get_core_metrics, load_dashboard},
   auth::CookieKey,
   build_app,
   config::Config,
@@ -174,6 +174,14 @@ fn bench_http_and_analytics(c: &mut Criterion) {
         .await
         .unwrap();
       black_box(m)
+    })
+  });
+  agg_group.bench_function("load_dashboard_1k_rows", |b| {
+    b.to_async(&rt).iter(|| async {
+      let d = load_dashboard(&agg_state.db.pool, black_box(&filter))
+        .await
+        .unwrap();
+      black_box(d)
     })
   });
   agg_group.finish();
