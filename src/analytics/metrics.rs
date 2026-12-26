@@ -163,26 +163,33 @@ pub async fn get_core_metrics(
     "SELECT \
        COUNT(*) AS pageviews, \
        COUNT(DISTINCT {VISITOR_KEY_SQL}) AS visitors, \
+       COUNT(DISTINCT visitor_day_hash) AS hashed_visitors, \
        COALESCE(CAST(AVG(duration_ms) / 1000.0 AS INTEGER), 0) AS avg_duration_sec, \
        COALESCE(CAST(AVG(scroll_depth) AS INTEGER), 0) AS avg_scroll_depth \
      FROM pageviews"
   ));
   push_pageview_where(&mut qb, filter);
 
-  let (pageviews, visitors, avg_duration_sec, avg_scroll_depth): (i64, i64, i64, i64) =
-    qb.build_query_as().fetch_one(pool).await?;
+  let (pageviews, visitors, hashed_visitors, avg_duration_sec, avg_scroll_depth): (
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+  ) = qb.build_query_as().fetch_one(pool).await?;
 
   let mut bounce_qb: QueryBuilder<Sqlite> = QueryBuilder::new(
     "SELECT COUNT(*) FROM ( \
-       SELECT COALESCE(visitor_day_hash, id) AS vkey \
+       SELECT visitor_day_hash \
        FROM pageviews",
   );
   push_pageview_where(&mut bounce_qb, filter);
-  bounce_qb.push(" GROUP BY vkey HAVING COUNT(*) = 1)");
+  bounce_qb
+    .push(" AND visitor_day_hash IS NOT NULL GROUP BY visitor_day_hash HAVING COUNT(*) = 1)");
   let single_page_visitors: i64 = bounce_qb.build_query_scalar().fetch_one(pool).await?;
 
-  let bounce_rate = if visitors > 0 {
-    ((single_page_visitors as f64 / visitors as f64) * 1000.0).round() / 10.0
+  let bounce_rate = if hashed_visitors > 0 {
+    ((single_page_visitors as f64 / hashed_visitors as f64) * 1000.0).round() / 10.0
   } else {
     0.0
   };
@@ -195,8 +202,9 @@ pub async fn get_core_metrics(
     end: "9999-12-31 23:59:59".to_string(),
     ..filter.clone()
   };
-  let mut active_qb: QueryBuilder<Sqlite> =
-    QueryBuilder::new("SELECT COUNT(DISTINCT COALESCE(visitor_day_hash, id)) FROM pageviews");
+  let mut active_qb: QueryBuilder<Sqlite> = QueryBuilder::new(format!(
+    "SELECT COUNT(DISTINCT {VISITOR_KEY_SQL}) FROM pageviews"
+  ));
   push_pageview_where(&mut active_qb, &active_filter);
   let active_visitors: i64 = active_qb.build_query_scalar().fetch_one(pool).await?;
 
