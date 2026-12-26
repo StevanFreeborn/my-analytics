@@ -37,7 +37,7 @@ async fn ingest_pageview(
   let header_ua = headers
     .get(header::USER_AGENT)
     .and_then(|v| v.to_str().ok());
-  let effective_ua = payload.user_agent.as_deref().or(header_ua).unwrap_or("");
+  let effective_ua = header_ua.unwrap_or("");
 
   if is_bot(effective_ua) {
     return Ok((StatusCode::OK, Json(serde_json::json!({ "id": null }))));
@@ -210,7 +210,6 @@ async fn pixel(
         timezone: q.tz,
         screen_width: None,
         screen_height: None,
-        user_agent: None,
         duration_ms: None,
         scroll_depth: None,
         exit_page: None,
