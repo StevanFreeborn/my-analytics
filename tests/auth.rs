@@ -352,3 +352,50 @@ async fn responses_include_security_headers_and_sri_without_inline_scripts() {
   assert!(html.contains("integrity=\"sha384-"));
   assert!(!html.contains("<script>"));
 }
+
+#[tokio::test]
+async fn csrf_accepts_x_forwarded_host_from_trusted_proxy_and_rejects_untrusted() {
+  let app = common::test_app().await;
+  let (csrf_cookie, csrf_token) = common::fetch_csrf(&app).await;
+
+  let trusted_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/login")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(header::COOKIE, &csrf_cookie)
+        .header(header::HOST, "localhost:3000")
+        .header("x-forwarded-host", "analytics.example.com")
+        .header(header::ORIGIN, "https://analytics.example.com")
+        .body(Body::from(format!(
+          "csrf_token={csrf_token}&username=admin&password=test-password"
+        )))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(trusted_res.status(), StatusCode::UNAUTHORIZED);
+
+  let mut untrusted_req = Request::builder()
+    .method("POST")
+    .uri("/login")
+    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+    .header(header::COOKIE, &csrf_cookie)
+    .header(header::HOST, "localhost:3000")
+    .header("x-forwarded-host", "evil.example")
+    .header(header::ORIGIN, "https://evil.example")
+    .body(Body::from(format!(
+      "csrf_token={csrf_token}&username=admin&password=test-password"
+    )))
+    .unwrap();
+  untrusted_req
+    .extensions_mut()
+    .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+      [198, 51, 100, 9],
+      12345,
+    ))));
+  let untrusted_res = app.oneshot(untrusted_req).await.unwrap();
+  assert_eq!(untrusted_res.status(), StatusCode::FORBIDDEN);
+}
