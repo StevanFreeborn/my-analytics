@@ -59,17 +59,28 @@
     return out;
   }
 
+  var scrollTicking = false;
   function updateScrollDepth() {
-    var docHeight = Math.max(
-      document.body.scrollHeight,
-      document.documentElement.scrollHeight
-    ) - window.innerHeight;
-    if (docHeight <= 0) {
-      maxScrollDepth = 100;
-      return;
+    if (scrollTicking) return;
+    scrollTicking = true;
+    var run = function () {
+      scrollTicking = false;
+      var docHeight = Math.max(
+        document.body.scrollHeight,
+        document.documentElement.scrollHeight
+      ) - window.innerHeight;
+      if (docHeight <= 0) {
+        maxScrollDepth = 100;
+        return;
+      }
+      var pct = Math.min(100, Math.round((window.scrollY / docHeight) * 100));
+      if (pct > maxScrollDepth) maxScrollDepth = pct;
+    };
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(run);
+    } else {
+      run();
     }
-    var pct = Math.min(100, Math.round((window.scrollY / docHeight) * 100));
-    if (pct > maxScrollDepth) maxScrollDepth = pct;
   }
 
   function onVisibilityChange() {
