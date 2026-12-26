@@ -14,13 +14,14 @@ RUN cargo build --release --locked
 
 FROM alpine:3.21 AS runtime
 
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates su-exec \
+  && adduser -D -u 1000 app
 
 WORKDIR /app
 
 COPY --from=builder /build/target/release/my-analytics .
 
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data && chown -R app:app /app
 
 EXPOSE 3000
 
@@ -32,4 +33,4 @@ ENV RUST_LOG=my_analytics=info,tower_http=info
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD [ "sh", "-c", "wget -qO- http://localhost:3000/health > /dev/null 2>&1 || exit 1" ]
 
-ENTRYPOINT ["./my-analytics"]
+ENTRYPOINT ["sh", "-c", "if [ \"$(id -u)\" = '0' ]; then chown -R app:app /app/data; exec su-exec app ./my-analytics \"$@\"; else exec ./my-analytics \"$@\"; fi", "--"]
