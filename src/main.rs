@@ -118,10 +118,14 @@ async fn run_server(
       let mut interval = tokio::time::interval(Duration::from_secs(86_400));
       loop {
         interval.tick().await;
-        if let Ok(deleted) = prune_old_data(&pool, days).await
-          && deleted > 0
-        {
-          info!("Pruned {} rows older than {} days", deleted, days);
+        match prune_old_data(&pool, days).await {
+          Ok(deleted) if deleted > 0 => {
+            info!("Pruned {} rows older than {} days", deleted, days);
+          }
+          Ok(_) => {}
+          Err(err) => {
+            warn!("Data retention pruning failed: {}", err);
+          }
         }
       }
     });

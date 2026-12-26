@@ -354,3 +354,36 @@ async fn breakdown_query_uses_covering_analytics_index() {
     "expected covering index in plan, got: {joined}"
   );
 }
+
+#[tokio::test]
+async fn batched_retention_prunes_across_multiple_batches() {
+  let (_app, state) = common::test_app_with_state().await;
+
+  for i in 0..5 {
+    sqlx::query(
+      "INSERT INTO pageviews (id, site_id, url, path, timestamp) VALUES (?, 'default', 'https://example.com/old', '/old', '2020-01-01 00:00:00')",
+    )
+    .bind(format!("old-{i}"))
+    .execute(&state.db.pool)
+    .await
+    .unwrap();
+  }
+
+  sqlx::query(
+    "INSERT INTO pageviews (id, site_id, url, path, timestamp) VALUES ('new-keep', 'default', 'https://example.com/new', '/new', datetime('now'))",
+  )
+  .execute(&state.db.pool)
+  .await
+  .unwrap();
+
+  let deleted = my_analytics::analytics::retention::prune_old_data_batched(&state.db.pool, 30, 2)
+    .await
+    .unwrap();
+  assert_eq!(deleted, 5);
+
+  let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pageviews")
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  assert_eq!(remaining, 1);
+}
