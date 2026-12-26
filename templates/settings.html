@@ -9,6 +9,7 @@
           <a href="/sites">Sites</a>
           <a href="/settings">Settings</a>
           <form method="post" action="/logout">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <button type="submit">Sign out</button>
           </form>
         </nav>
@@ -36,6 +37,7 @@
         <section class="card">
           <h2>Change Password</h2>
           <form method="post" action="/settings/password">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <div class="field">
               <label for="current_password">Current password</label>
               <input id="current_password" type="password" name="current_password" required />
@@ -51,6 +53,7 @@
         <section class="card">
           <h2>API Keys</h2>
           <form method="post" action="/settings/api-keys" class="inline-form" style="margin-bottom: 1rem;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <input id="key_name" type="text" name="name" placeholder="e.g. CLI script" aria-label="Key name" required />
             <button type="submit" class="primary">Create API key</button>
           </form>
@@ -71,6 +74,7 @@
                   <td><code>{{ key.key_prefix }}...</code></td>
                   <td>
                     <form method="post" action="/settings/api-keys/{{ key.id }}/delete" onsubmit="return confirm('Revoke API key {{ key.name }}?');">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                       <button type="submit" class="danger">Revoke</button>
                     </form>
                   </td>
@@ -92,11 +96,13 @@
         </p>
         <div class="inline-form" style="margin-bottom: 1rem;">
           <form method="post" action="/settings/mfa/recovery-codes" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
             <input type="password" name="current_password" placeholder="Current password" required />
             <button type="submit">Regenerate recovery codes</button>
           </form>
         </div>
         <form method="post" action="/settings/mfa/disable" class="inline-form" onsubmit="return confirm('Disable two-factor authentication?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <input type="password" name="current_password" placeholder="Current password" required />
           <button type="submit" class="danger">Disable MFA</button>
         </form>
@@ -108,6 +114,7 @@
           <img src="{{ mfa_qr }}" alt="TOTP QR code" style="width: 180px; height: 180px; background: #fff; padding: 6px;" />
         </div>
         <form method="post" action="/settings/mfa/confirm" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <input type="text" name="code" placeholder="6-digit code" autocomplete="one-time-code" required />
           <button type="submit" class="primary">Verify &amp; enable MFA</button>
         </form>
@@ -116,6 +123,7 @@
           Add an authenticator app (TOTP) and single-use recovery codes to protect your account.
         </p>
         <form method="post" action="/settings/mfa/setup">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="primary">Set up authenticator app</button>
         </form>
         {% endif %}
@@ -129,6 +137,7 @@
 
         {% if current_ip %}
         <form method="post" action="/settings/ignored-ips" class="inline-form" style="margin-bottom: 1rem;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <input type="hidden" name="ip" value="{{ current_ip }}" />
           <input type="hidden" name="label" value="My IP" />
           <button type="submit" class="primary">Ignore my current IP ({{ current_ip }})</button>
@@ -136,6 +145,7 @@
         {% endif %}
 
         <form method="post" action="/settings/ignored-ips" class="inline-form" style="margin-bottom: 1rem;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <input type="text" name="ip" placeholder="IP or CIDR (e.g. 203.0.113.0/24)" aria-label="IP address or CIDR" required />
           <input type="text" name="label" placeholder="Label (optional)" aria-label="Label" />
           <button type="submit">Add IP</button>
@@ -157,6 +167,7 @@
                 <td class="muted">{{ item.label }}</td>
                 <td>
                   <form method="post" action="/settings/ignored-ips/{{ item.id }}/delete" onsubmit="return confirm('Remove {{ item.ip }} from ignored IPs?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                     <button type="submit" class="danger">Remove</button>
                   </form>
                 </td>

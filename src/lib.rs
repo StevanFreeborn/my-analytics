@@ -51,9 +51,14 @@ pub fn build_app(state: AppState) -> Router {
     .merge(routes::ingest::router())
     .layer(tracking_cors);
 
+  let auth_routes = routes::auth::router().route_layer(middleware::from_fn_with_state(
+    state.clone(),
+    auth::csrf_protection,
+  ));
+
   let public = Router::new()
     .merge(routes::health::router())
-    .merge(routes::auth::router())
+    .merge(auth_routes)
     .merge(routes::dashboard::public_router());
 
   let api = Router::new()
@@ -67,6 +72,10 @@ pub fn build_app(state: AppState) -> Router {
     .merge(routes::dashboard::router())
     .merge(routes::sites::router())
     .merge(routes::settings::router())
+    .route_layer(middleware::from_fn_with_state(
+      state.clone(),
+      auth::csrf_protection,
+    ))
     .route_layer(middleware::from_fn_with_state(
       state.clone(),
       auth::require_auth,

@@ -63,13 +63,55 @@ pub async fn test_app_with_state() -> (Router, AppState) {
 }
 
 #[allow(dead_code)]
-pub async fn login_cookie(app: &Router) -> String {
+pub async fn fetch_csrf(app: &Router) -> (String, String) {
+  let res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri("/login")
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::OK);
+
+  let csrf_cookie = res
+    .headers()
+    .get_all(header::SET_COOKIE)
+    .iter()
+    .filter_map(|v| v.to_str().ok())
+    .find(|s| s.starts_with("csrf="))
+    .expect("expected csrf Set-Cookie header")
+    .split(';')
+    .next()
+    .unwrap()
+    .to_string();
+
+  let body_bytes = http_body_util::BodyExt::collect(res.into_body())
+    .await
+    .unwrap()
+    .to_bytes();
+  let html = String::from_utf8(body_bytes.to_vec()).unwrap();
+  let marker = "name=\"csrf_token\" value=\"";
+  let start = html.find(marker).expect("expected csrf_token input") + marker.len();
+  let end = start + html[start..].find('"').unwrap();
+  let token = html[start..end].to_string();
+
+  (csrf_cookie, token)
+}
+
+#[allow(dead_code)]
+pub async fn login_with_csrf(app: &Router) -> (String, String) {
+  let (csrf_cookie, csrf_token) = fetch_csrf(app).await;
   let response = app
     .clone()
     .oneshot(
       Request::builder()
         .method("POST")
         .uri("/login")
+        .header(header::COOKIE, &csrf_cookie)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from("username=admin&password=testpass"))
         .unwrap(),
@@ -78,14 +120,22 @@ pub async fn login_cookie(app: &Router) -> String {
     .unwrap();
 
   assert_eq!(response.status(), StatusCode::SEE_OTHER);
-  response
+  let session_cookie = response
     .headers()
-    .get(header::SET_COOKIE)
-    .expect("expected Set-Cookie header on login")
-    .to_str()
-    .unwrap()
+    .get_all(header::SET_COOKIE)
+    .iter()
+    .filter_map(|v| v.to_str().ok())
+    .find(|s| s.starts_with("session="))
+    .expect("expected session Set-Cookie header on login")
     .split(';')
     .next()
     .unwrap()
-    .to_string()
+    .to_string();
+
+  (format!("{session_cookie}; {csrf_cookie}"), csrf_token)
+}
+
+#[allow(dead_code)]
+pub async fn login_cookie(app: &Router) -> String {
+  login_with_csrf(app).await.0
 }

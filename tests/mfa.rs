@@ -10,7 +10,7 @@ use tower::ServiceExt;
 #[tokio::test]
 async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
   let (app, state) = common::test_app_with_state().await;
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
 
   let setup_res = app
     .clone()
@@ -19,6 +19,7 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
         .method("POST")
         .uri("/settings/mfa/setup")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .body(Body::empty())
         .unwrap(),
     )
@@ -52,6 +53,7 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
         .method("POST")
         .uri("/settings/mfa/confirm")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from(format!("code={code}")))
         .unwrap(),
@@ -84,12 +86,15 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
     .expect("expected XXXX-XXXX recovery code in response")
     .to_string();
 
+  let (csrf_cookie, csrf_token) = common::fetch_csrf(&app).await;
   let login_res = app
     .clone()
     .oneshot(
       Request::builder()
         .method("POST")
         .uri("/login")
+        .header(header::COOKIE, &csrf_cookie)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.61")
         .body(Body::from("username=admin&password=testpass"))
@@ -112,6 +117,7 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
     .next()
     .unwrap()
     .to_string();
+  let mfa_cookies = format!("{pending_cookie}; {csrf_cookie}");
 
   let bad_mfa = app
     .clone()
@@ -119,7 +125,8 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
       Request::builder()
         .method("POST")
         .uri("/login/mfa")
-        .header(header::COOKIE, &pending_cookie)
+        .header(header::COOKIE, &mfa_cookies)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.62")
         .body(Body::from("code=000000"))
@@ -135,7 +142,8 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
       Request::builder()
         .method("POST")
         .uri("/login/mfa")
-        .header(header::COOKIE, &pending_cookie)
+        .header(header::COOKIE, &mfa_cookies)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.63")
         .body(Body::from(format!("code={recovery_code}")))
@@ -152,7 +160,8 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
       Request::builder()
         .method("POST")
         .uri("/login/mfa")
-        .header(header::COOKIE, &pending_cookie)
+        .header(header::COOKIE, &mfa_cookies)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.64")
         .body(Body::from(format!("code={recovery_code}")))
@@ -168,6 +177,7 @@ async fn mfa_setup_login_totp_recovery_code_and_disable_flow() {
         .method("POST")
         .uri("/settings/mfa/disable")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from("current_password=testpass"))
         .unwrap(),
@@ -219,12 +229,15 @@ async fn mfa_locks_out_user_after_five_failed_attempts() {
     .await
     .unwrap();
 
+  let (csrf_cookie, csrf_token) = common::fetch_csrf(&app).await;
   let login_res = app
     .clone()
     .oneshot(
       Request::builder()
         .method("POST")
         .uri("/login")
+        .header(header::COOKIE, &csrf_cookie)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.70")
         .body(Body::from("username=admin&password=testpass"))
@@ -242,6 +255,7 @@ async fn mfa_locks_out_user_after_five_failed_attempts() {
     .next()
     .unwrap()
     .to_string();
+  let mfa_cookies = format!("{pending_cookie}; {csrf_cookie}");
 
   for i in 0..5 {
     let bad = app
@@ -250,7 +264,8 @@ async fn mfa_locks_out_user_after_five_failed_attempts() {
         Request::builder()
           .method("POST")
           .uri("/login/mfa")
-          .header(header::COOKIE, &pending_cookie)
+          .header(header::COOKIE, &mfa_cookies)
+          .header("x-csrf-token", &csrf_token)
           .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
           .header("x-forwarded-for", format!("198.51.100.{}", 71 + i))
           .body(Body::from("code=000000"))
@@ -267,7 +282,8 @@ async fn mfa_locks_out_user_after_five_failed_attempts() {
       Request::builder()
         .method("POST")
         .uri("/login/mfa")
-        .header(header::COOKIE, &pending_cookie)
+        .header(header::COOKIE, &mfa_cookies)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.80")
         .body(Body::from(format!("code={valid_code}")))
@@ -289,12 +305,15 @@ async fn replaying_same_valid_totp_code_twice_fails() {
     .await
     .unwrap();
 
+  let (csrf_cookie, csrf_token) = common::fetch_csrf(&app).await;
   let login_res = app
     .clone()
     .oneshot(
       Request::builder()
         .method("POST")
         .uri("/login")
+        .header(header::COOKIE, &csrf_cookie)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.81")
         .body(Body::from("username=admin&password=testpass"))
@@ -312,6 +331,7 @@ async fn replaying_same_valid_totp_code_twice_fails() {
     .next()
     .unwrap()
     .to_string();
+  let mfa_cookies = format!("{pending_cookie}; {csrf_cookie}");
 
   let code = my_analytics::mfa::generate_current_code("admin", &secret).unwrap();
 
@@ -321,7 +341,8 @@ async fn replaying_same_valid_totp_code_twice_fails() {
       Request::builder()
         .method("POST")
         .uri("/login/mfa")
-        .header(header::COOKIE, &pending_cookie)
+        .header(header::COOKIE, &mfa_cookies)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.82")
         .body(Body::from(format!("code={code}")))
@@ -336,7 +357,8 @@ async fn replaying_same_valid_totp_code_twice_fails() {
       Request::builder()
         .method("POST")
         .uri("/login/mfa")
-        .header(header::COOKIE, &pending_cookie)
+        .header(header::COOKIE, &mfa_cookies)
+        .header("x-csrf-token", &csrf_token)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("x-forwarded-for", "198.51.100.83")
         .body(Body::from(format!("code={code}")))
@@ -363,7 +385,7 @@ fn expired_pending_mfa_cookie_is_rejected() {
 #[tokio::test]
 async fn mfa_setup_when_already_enabled_does_not_disable_mfa() {
   let (app, state) = common::test_app_with_state().await;
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
   let live_secret = my_analytics::mfa::generate_totp_secret();
 
   sqlx::query("UPDATE users SET totp_secret = ?, mfa_enabled = 1 WHERE username = 'admin'")
@@ -379,6 +401,7 @@ async fn mfa_setup_when_already_enabled_does_not_disable_mfa() {
         .method("POST")
         .uri("/settings/mfa/setup")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .body(Body::empty())
         .unwrap(),
     )

@@ -28,7 +28,7 @@ async fn sites_page_requires_auth() {
 #[tokio::test]
 async fn sites_crud_list_create_toggle_public_and_delete() {
   let (app, state) = common::test_app_with_state().await;
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
 
   // 1. Default site is listed
   let res = app
@@ -55,6 +55,7 @@ async fn sites_crud_list_create_toggle_public_and_delete() {
         .method("POST")
         .uri("/sites")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from("domain=blog.example.com"))
         .unwrap(),
@@ -79,6 +80,7 @@ async fn sites_crud_list_create_toggle_public_and_delete() {
         .method("POST")
         .uri(format!("/sites/{}/toggle-public", site_id))
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .body(Body::empty())
         .unwrap(),
     )
@@ -101,6 +103,7 @@ async fn sites_crud_list_create_toggle_public_and_delete() {
         .method("POST")
         .uri(format!("/sites/{}/delete", site_id))
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .body(Body::empty())
         .unwrap(),
     )
@@ -119,7 +122,7 @@ async fn sites_crud_list_create_toggle_public_and_delete() {
 #[tokio::test]
 async fn adding_empty_domain_returns_bad_request() {
   let app = common::test_app().await;
-  let cookie = common::login_cookie(&app).await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
 
   let res = app
     .oneshot(
@@ -127,6 +130,7 @@ async fn adding_empty_domain_returns_bad_request() {
         .method("POST")
         .uri("/sites")
         .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from("domain=   "))
         .unwrap(),

@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
   AppState,
-  auth::{AuthUser, delete_user_sessions_except, hash_password, verify_password},
+  auth::{AuthUser, CsrfToken, delete_user_sessions_except, hash_password, verify_password},
   error::AppError,
   mfa::{generate_qr_data_uri, generate_totp_secret, replace_recovery_codes, verify_totp_code},
   privacy::{PeerIp, extract_client_ip, format_ignorable_ip, hash_api_key, parse_ip_or_cidr},
@@ -63,6 +63,7 @@ struct SettingsViewExtras {
 async fn render_settings(
   state: &AppState,
   user_id: &str,
+  csrf_token: &str,
   current_ip: Option<String>,
   extras: SettingsViewExtras,
 ) -> Result<Html<String>, AppError> {
@@ -112,6 +113,7 @@ async fn render_settings(
       recovery_codes => extras.recovery_codes,
       new_token => extras.new_token,
       message => extras.message,
+      csrf_token => csrf_token,
     },
   )?;
 
@@ -121,6 +123,7 @@ async fn render_settings(
 async fn settings_page(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  Extension(csrf): Extension<CsrfToken>,
   PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
@@ -128,6 +131,7 @@ async fn settings_page(
   render_settings(
     &state,
     &auth.user_id,
+    &csrf.0,
     current_ip,
     SettingsViewExtras::default(),
   )
@@ -183,6 +187,7 @@ struct CreateApiKeyForm {
 async fn create_api_key(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  Extension(csrf): Extension<CsrfToken>,
   PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Form(form): Form<CreateApiKeyForm>,
@@ -213,6 +218,7 @@ async fn create_api_key(
   render_settings(
     &state,
     &auth.user_id,
+    &csrf.0,
     current_ip,
     SettingsViewExtras {
       new_token: Some(raw_token),
@@ -284,6 +290,7 @@ async fn delete_ignored_ip(
 async fn mfa_setup_start(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  Extension(csrf): Extension<CsrfToken>,
   PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
 ) -> Result<Html<String>, AppError> {
@@ -312,6 +319,7 @@ async fn mfa_setup_start(
   render_settings(
     &state,
     &auth.user_id,
+    &csrf.0,
     current_ip,
     SettingsViewExtras {
       mfa_qr: Some(qr),
@@ -330,6 +338,7 @@ struct MfaConfirmForm {
 async fn mfa_setup_confirm(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  Extension(csrf): Extension<CsrfToken>,
   PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Form(form): Form<MfaConfirmForm>,
@@ -365,6 +374,7 @@ async fn mfa_setup_confirm(
   render_settings(
     &state,
     &auth.user_id,
+    &csrf.0,
     current_ip,
     SettingsViewExtras {
       recovery_codes: Some(codes),
@@ -385,6 +395,7 @@ struct PasswordConfirmForm {
 async fn mfa_regenerate_recovery_codes(
   State(state): State<AppState>,
   Extension(auth): Extension<AuthUser>,
+  Extension(csrf): Extension<CsrfToken>,
   PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   Form(form): Form<PasswordConfirmForm>,
@@ -404,6 +415,7 @@ async fn mfa_regenerate_recovery_codes(
   render_settings(
     &state,
     &auth.user_id,
+    &csrf.0,
     current_ip,
     SettingsViewExtras {
       recovery_codes: Some(codes),

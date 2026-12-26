@@ -1,5 +1,5 @@
 use axum::{
-  Form, Router,
+  Extension, Form, Router,
   body::Body,
   extract::State,
   http::{HeaderMap, Response, StatusCode},
@@ -14,7 +14,7 @@ use serde::Deserialize;
 use crate::{
   AppState,
   auth::{
-    CookieKey, PENDING_MFA_COOKIE, SESSION_COOKIE, create_session, delete_session,
+    CookieKey, CsrfToken, PENDING_MFA_COOKIE, SESSION_COOKIE, create_session, delete_session,
     make_pending_mfa_cookie, make_session_cookie, parse_pending_mfa_value,
     remove_pending_mfa_cookie, remove_session_cookie, resolve_session, verify_password,
   },
@@ -34,6 +34,7 @@ pub fn router() -> Router<AppState> {
 
 async fn login_page(
   State(state): State<AppState>,
+  Extension(csrf): Extension<CsrfToken>,
   jar: PrivateCookieJar<CookieKey>,
 ) -> Result<Response<Body>, AppError> {
   if let Some(cookie) = jar.get(SESSION_COOKIE)
@@ -44,7 +45,9 @@ async fn login_page(
     return Ok(Redirect::to("/").into_response());
   }
 
-  let html = state.templates.render("login.html", context! {})?;
+  let html = state
+    .templates
+    .render("login.html", context! { csrf_token => csrf.0 })?;
   Ok(Html(html).into_response())
 }
 
@@ -56,6 +59,7 @@ pub struct LoginForm {
 
 async fn login_submit(
   State(state): State<AppState>,
+  Extension(csrf): Extension<CsrfToken>,
   PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   jar: PrivateCookieJar<CookieKey>,
@@ -105,7 +109,7 @@ async fn login_submit(
       state.user_login_limiter.record_failure(&user_key);
       let html = state.templates.render(
         "login.html",
-        context! { error => "Invalid username or password." },
+        context! { error => "Invalid username or password.", csrf_token => csrf.0 },
       )?;
       Ok((StatusCode::UNAUTHORIZED, Html(html)).into_response())
     }
@@ -114,6 +118,7 @@ async fn login_submit(
 
 async fn mfa_verify_page(
   State(state): State<AppState>,
+  Extension(csrf): Extension<CsrfToken>,
   jar: PrivateCookieJar<CookieKey>,
 ) -> Result<Response<Body>, AppError> {
   if let Some(cookie) = jar.get(SESSION_COOKIE)
@@ -131,7 +136,9 @@ async fn mfa_verify_page(
     return Ok(Redirect::to("/login").into_response());
   }
 
-  let html = state.templates.render("mfa_verify.html", context! {})?;
+  let html = state
+    .templates
+    .render("mfa_verify.html", context! { csrf_token => csrf.0 })?;
   Ok(Html(html).into_response())
 }
 
@@ -142,6 +149,7 @@ pub struct MfaVerifyForm {
 
 async fn mfa_verify_submit(
   State(state): State<AppState>,
+  Extension(csrf): Extension<CsrfToken>,
   PeerIp(peer_ip): PeerIp,
   headers: HeaderMap,
   jar: PrivateCookieJar<CookieKey>,
@@ -204,7 +212,7 @@ async fn mfa_verify_submit(
     state.user_mfa_limiter.record_failure(&user_id);
     let html = state.templates.render(
       "mfa_verify.html",
-      context! { error => "Invalid authentication or recovery code." },
+      context! { error => "Invalid authentication or recovery code.", csrf_token => csrf.0 },
     )?;
     Ok((StatusCode::UNAUTHORIZED, Html(html)).into_response())
   }
