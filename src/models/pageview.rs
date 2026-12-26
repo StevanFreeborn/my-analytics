@@ -18,6 +18,28 @@ pub fn is_valid_http_url(raw: &str) -> bool {
     .unwrap_or(false)
 }
 
+pub fn sanitize_url(raw: &str) -> String {
+  let Ok(mut parsed) = url::Url::parse(raw) else {
+    return raw.to_string();
+  };
+  let utm_pairs: Vec<(String, String)> = parsed
+    .query_pairs()
+    .filter(|(k, _)| k.starts_with("utm_"))
+    .map(|(k, v)| (k.into_owned(), v.into_owned()))
+    .collect();
+  parsed.set_fragment(None);
+  if utm_pairs.is_empty() {
+    parsed.set_query(None);
+  } else {
+    let mut serializer = parsed.query_pairs_mut();
+    serializer.clear();
+    for (k, v) in utm_pairs {
+      serializer.append_pair(&k, &v);
+    }
+  }
+  parsed.into()
+}
+
 pub fn truncate_string(s: String, max_chars: usize) -> String {
   if s.chars().count() <= max_chars {
     s
@@ -118,10 +140,12 @@ impl Pageview {
       _ => (None, None, None),
     };
 
+    let clean_url = sanitize_url(&payload.url);
+
     Self {
       id: Uuid::new_v4().to_string(),
       site_id: payload.site_id.unwrap_or_else(|| "default".to_string()),
-      url: truncate_string(payload.url, MAX_URL_LEN),
+      url: truncate_string(clean_url, MAX_URL_LEN),
       path: truncate_string(path, MAX_URL_LEN),
       referrer: payload
         .referrer
@@ -147,7 +171,7 @@ impl Pageview {
         .utm_term
         .or_else(|| query_param("utm_term"))
         .map(|v| truncate_string(v, MAX_UTM_LEN)),
-      user_agent: ua,
+      user_agent: None,
       device_type,
       browser,
       os,
