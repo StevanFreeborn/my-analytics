@@ -6,7 +6,7 @@
   <tbody>
     {% for row in utm %}
     <tr>
-      <td><a href="/?site={{ selected_site }}&range={{ range }}&utm_source={{ row.label }}">{{ row.label }}</a></td>
+      <td><a href="/?site={{ selected_site|urlencode }}&range={{ range|urlencode }}&utm_source={{ row.label|urlencode }}">{{ row.label }}</a></td>
       <td>{{ row.visitors }}</td>
       <td>{{ row.count }}</td>
     </tr>

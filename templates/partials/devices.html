@@ -4,7 +4,7 @@
   <thead><tr><th>Device</th><th>Visitors</th><th>Pageviews</th></tr></thead>
   <tbody>
     {% for row in devices %}
-    <tr><td><a href="/?site={{ selected_site }}&range={{ range }}&device={{ row.label }}">{{ row.label }}</a></td><td>{{ row.visitors }}</td><td>{{ row.count }}</td></tr>
+    <tr><td><a href="/?site={{ selected_site|urlencode }}&range={{ range|urlencode }}&device={{ row.label|urlencode }}">{{ row.label }}</a></td><td>{{ row.visitors }}</td><td>{{ row.count }}</td></tr>
     {% else %}
     <tr><td colspan="3">No device data yet.</td></tr>
     {% endfor %}

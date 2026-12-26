@@ -56,8 +56,8 @@
         </form>
 
         <div class="toolbar-group">
-          <a href="/api/export/csv?site={{ selected_site }}&range={{ range }}">Export CSV</a>
-          <a href="/api/export/json?site={{ selected_site }}&range={{ range }}">Export JSON</a>
+          <a href="/api/export/csv?site={{ selected_site|urlencode }}&range={{ range|urlencode }}">Export CSV</a>
+          <a href="/api/export/json?site={{ selected_site|urlencode }}&range={{ range|urlencode }}">Export JSON</a>
         </div>
       </section>
 
@@ -69,7 +69,7 @@
         {% if filter_country %}<span class="chip">Country: {{ filter_country }}</span>{% endif %}
         {% if filter_device %}<span class="chip">Device: {{ filter_device }}</span>{% endif %}
         {% if filter_utm_source %}<span class="chip">UTM: {{ filter_utm_source }}</span>{% endif %}
-        <a href="/?site={{ selected_site }}&range={{ range }}">Clear all</a>
+        <a href="/?site={{ selected_site|urlencode }}&range={{ range|urlencode }}">Clear all</a>
       </section>
       {% endif %}
 

@@ -6,7 +6,7 @@
   <tbody>
     {% for row in pages %}
     <tr>
-      <td><a href="/?site={{ selected_site }}&range={{ range }}&path={{ row.label }}">{{ row.label }}</a></td>
+      <td><a href="/?site={{ selected_site|urlencode }}&range={{ range|urlencode }}&path={{ row.label|urlencode }}">{{ row.label }}</a></td>
       <td>{{ row.visitors }}</td>
       <td>{{ row.count }}</td>
     </tr>
