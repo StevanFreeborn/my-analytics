@@ -283,3 +283,46 @@ async fn bounce_rate_filtered_visitors_and_active_visitors_are_accurate() {
   assert_eq!(pricing.visitors, 1);
   assert_eq!(pricing.active_visitors, 1);
 }
+
+#[tokio::test]
+async fn filter_links_url_encode_special_characters() {
+  let app = common::test_app().await;
+
+  let _ = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/api/pageview")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+        .body(Body::from(
+          json!({
+            "site_id": "default",
+            "url": "https://example.com/x&site=other&range=12m"
+          })
+          .to_string(),
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+
+  let cookie = common::login_cookie(&app).await;
+  let res = app
+    .oneshot(
+      Request::builder()
+        .uri("/partials/pages?site=default&range=7d")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::OK);
+  let html = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec())
+    .unwrap()
+    .replace("&#x2f;", "/");
+  assert!(html.contains("path=/x%26site%3Dother%26range%3D12m"));
+  assert!(!html.contains("&site=other"));
+}
