@@ -1,16 +1,41 @@
+use std::{
+  pin::Pin,
+  task::{Context, Poll},
+};
+
 use axum::{
   Json, Router,
+  body::Body,
   extract::{Query, State},
   http::header,
   response::IntoResponse,
   routing::get,
 };
+use futures_util::{Stream, StreamExt};
 use serde::Serialize;
 use serde_json::{Value, json};
+use sqlx::{QueryBuilder, Sqlite};
 
 use crate::{
-  AppState, analytics::metrics::load_dashboard, error::AppError, routes::dashboard::DashboardQuery,
+  AppState,
+  analytics::metrics::{load_dashboard, push_pageview_where},
+  error::AppError,
+  routes::dashboard::DashboardQuery,
 };
+
+const MAX_EXPORT_ROWS: i64 = 100_000;
+
+struct ChannelStream {
+  rx: tokio::sync::mpsc::Receiver<Result<String, std::io::Error>>,
+}
+
+impl Stream for ChannelStream {
+  type Item = Result<String, std::io::Error>;
+
+  fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+    self.rx.poll_recv(cx)
+  }
+}
 
 pub fn router() -> Router<AppState> {
   Router::new()
@@ -57,28 +82,6 @@ struct ExportRow {
   scroll_depth: Option<i64>,
 }
 
-async fn fetch_export_rows(
-  state: &AppState,
-  q: &DashboardQuery,
-) -> Result<Vec<ExportRow>, AppError> {
-  let site_id = q.site.as_deref().unwrap_or("default");
-  let filter = q.to_filter(site_id);
-
-  let rows = sqlx::query_as::<_, ExportRow>(
-    "SELECT timestamp, path, referrer, utm_source, device_type, browser, os, country, duration_ms, scroll_depth \
-     FROM pageviews \
-     WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? \
-     ORDER BY timestamp DESC",
-  )
-  .bind(&filter.site_id)
-  .bind(&filter.start)
-  .bind(&filter.end)
-  .fetch_all(&state.db.pool)
-  .await?;
-
-  Ok(rows)
-}
-
 fn csv_escape(val: &str) -> String {
   let neutralized = if val.starts_with(['=', '+', '-', '@', '\t', '\r']) {
     format!("'{val}")
@@ -97,26 +100,56 @@ async fn export_csv(
   State(state): State<AppState>,
   Query(q): Query<DashboardQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-  let rows = fetch_export_rows(&state, &q).await?;
-  let mut out = String::from(
-    "timestamp,path,referrer,utm_source,device_type,browser,os,country,duration_ms,scroll_depth\n",
-  );
+  q.validate()?;
+  let site_id = q.site.as_deref().unwrap_or("default");
+  let filter = q.to_filter(site_id);
+  let pool = state.db.pool.clone();
 
-  for r in rows {
-    out.push_str(&format!(
-      "{},{},{},{},{},{},{},{},{},{}\n",
-      csv_escape(&r.timestamp),
-      csv_escape(&r.path),
-      csv_escape(r.referrer.as_deref().unwrap_or("")),
-      csv_escape(r.utm_source.as_deref().unwrap_or("")),
-      csv_escape(r.device_type.as_deref().unwrap_or("")),
-      csv_escape(r.browser.as_deref().unwrap_or("")),
-      csv_escape(r.os.as_deref().unwrap_or("")),
-      csv_escape(r.country.as_deref().unwrap_or("")),
-      r.duration_ms.map(|v| v.to_string()).unwrap_or_default(),
-      r.scroll_depth.map(|v| v.to_string()).unwrap_or_default(),
-    ));
-  }
+  let (tx, rx) = tokio::sync::mpsc::channel::<Result<String, std::io::Error>>(32);
+  tokio::spawn(async move {
+    let header_line =
+      "timestamp,path,referrer,utm_source,device_type,browser,os,country,duration_ms,scroll_depth\n"
+        .to_string();
+    if tx.send(Ok(header_line)).await.is_err() {
+      return;
+    }
+
+    let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+      "SELECT timestamp, path, referrer, utm_source, device_type, browser, os, country, duration_ms, scroll_depth \
+       FROM pageviews",
+    );
+    push_pageview_where(&mut qb, &filter);
+    qb.push(" ORDER BY timestamp DESC LIMIT ")
+      .push_bind(MAX_EXPORT_ROWS);
+
+    let mut rows = qb.build_query_as::<ExportRow>().fetch(&pool);
+    while let Some(res) = rows.next().await {
+      match res {
+        Ok(r) => {
+          let line = format!(
+            "{},{},{},{},{},{},{},{},{},{}\n",
+            csv_escape(&r.timestamp),
+            csv_escape(&r.path),
+            csv_escape(r.referrer.as_deref().unwrap_or("")),
+            csv_escape(r.utm_source.as_deref().unwrap_or("")),
+            csv_escape(r.device_type.as_deref().unwrap_or("")),
+            csv_escape(r.browser.as_deref().unwrap_or("")),
+            csv_escape(r.os.as_deref().unwrap_or("")),
+            csv_escape(r.country.as_deref().unwrap_or("")),
+            r.duration_ms.map(|v| v.to_string()).unwrap_or_default(),
+            r.scroll_depth.map(|v| v.to_string()).unwrap_or_default(),
+          );
+          if tx.send(Ok(line)).await.is_err() {
+            return;
+          }
+        }
+        Err(err) => {
+          let _ = tx.send(Err(std::io::Error::other(err.to_string()))).await;
+          return;
+        }
+      }
+    }
+  });
 
   Ok((
     [
@@ -126,7 +159,7 @@ async fn export_csv(
         "attachment; filename=\"analytics-export.csv\"",
       ),
     ],
-    out,
+    Body::from_stream(ChannelStream { rx }),
   ))
 }
 
@@ -134,8 +167,55 @@ async fn export_json(
   State(state): State<AppState>,
   Query(q): Query<DashboardQuery>,
 ) -> Result<impl IntoResponse, AppError> {
-  let rows = fetch_export_rows(&state, &q).await?;
-  let body = serde_json::to_string_pretty(&rows)?;
+  q.validate()?;
+  let site_id = q.site.as_deref().unwrap_or("default");
+  let filter = q.to_filter(site_id);
+  let pool = state.db.pool.clone();
+
+  let (tx, rx) = tokio::sync::mpsc::channel::<Result<String, std::io::Error>>(32);
+  tokio::spawn(async move {
+    if tx.send(Ok("[".to_string())).await.is_err() {
+      return;
+    }
+
+    let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+      "SELECT timestamp, path, referrer, utm_source, device_type, browser, os, country, duration_ms, scroll_depth \
+       FROM pageviews",
+    );
+    push_pageview_where(&mut qb, &filter);
+    qb.push(" ORDER BY timestamp DESC LIMIT ")
+      .push_bind(MAX_EXPORT_ROWS);
+
+    let mut rows = qb.build_query_as::<ExportRow>().fetch(&pool);
+    let mut first = true;
+    while let Some(res) = rows.next().await {
+      match res {
+        Ok(r) => match serde_json::to_string(&r) {
+          Ok(encoded) => {
+            let chunk = if first {
+              first = false;
+              encoded
+            } else {
+              format!(",{encoded}")
+            };
+            if tx.send(Ok(chunk)).await.is_err() {
+              return;
+            }
+          }
+          Err(err) => {
+            let _ = tx.send(Err(std::io::Error::other(err.to_string()))).await;
+            return;
+          }
+        },
+        Err(err) => {
+          let _ = tx.send(Err(std::io::Error::other(err.to_string()))).await;
+          return;
+        }
+      }
+    }
+
+    let _ = tx.send(Ok("]".to_string())).await;
+  });
 
   Ok((
     [
@@ -145,7 +225,7 @@ async fn export_json(
         "attachment; filename=\"analytics-export.json\"",
       ),
     ],
-    body,
+    Body::from_stream(ChannelStream { rx }),
   ))
 }
 

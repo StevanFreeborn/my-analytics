@@ -45,7 +45,7 @@ pub struct EventRow {
   pub count: i64,
 }
 
-fn push_pageview_where<'a>(qb: &mut QueryBuilder<'a, Sqlite>, filter: &'a QueryFilter) {
+pub(crate) fn push_pageview_where<'a>(qb: &mut QueryBuilder<'a, Sqlite>, filter: &'a QueryFilter) {
   qb.push(" WHERE site_id = ")
     .push_bind(&filter.site_id)
     .push(" AND timestamp >= ")
