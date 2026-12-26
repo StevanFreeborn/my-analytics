@@ -121,10 +121,34 @@ async fn delete_site(
   State(state): State<AppState>,
   Path(id): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
-  sqlx::query("DELETE FROM sites WHERE id = ?")
+  if id == "default" {
+    return Err(AppError::BadRequest(
+      "Cannot delete the default site".to_string(),
+    ));
+  }
+
+  let mut tx = state.db.pool.begin().await?;
+
+  let res = sqlx::query("DELETE FROM sites WHERE id = ?")
     .bind(&id)
-    .execute(&state.db.pool)
+    .execute(&mut *tx)
     .await?;
+
+  if res.rows_affected() == 0 {
+    return Err(AppError::NotFound);
+  }
+
+  sqlx::query("DELETE FROM pageviews WHERE site_id = ?")
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+
+  sqlx::query("DELETE FROM events WHERE site_id = ?")
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+
+  tx.commit().await?;
 
   Ok(Redirect::to("/sites"))
 }
