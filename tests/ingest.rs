@@ -544,3 +544,43 @@ async fn ingest_strips_non_utm_query_params_and_raw_user_agent() {
   assert_eq!(url, "https://example.com/reset?utm_source=newsletter");
   assert!(ua.is_none());
 }
+
+#[tokio::test]
+async fn ignored_ip_is_checked_before_rate_limiter() {
+  let (app, state) = common::test_app_with_state().await;
+
+  sqlx::query("INSERT INTO ignored_ips (ip, label, created_at) VALUES (?, ?, ?)")
+    .bind("198.51.100.77")
+    .bind("owner")
+    .bind("2026-01-01T00:00:00Z")
+    .execute(&state.db.pool)
+    .await
+    .unwrap();
+  state.ingest_cache.invalidate_ignored_ips();
+
+  for _ in 0..125 {
+    let res = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri("/api/pageview")
+          .header(header::CONTENT_TYPE, "application/json")
+          .header(header::USER_AGENT, "Mozilla/5.0 Firefox/126.0")
+          .header("x-forwarded-for", "198.51.100.77")
+          .body(Body::from(
+            json!({ "site_id": "default", "url": "https://example.com/ignored" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+  }
+
+  let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pageviews")
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+  assert_eq!(count, 0);
+}

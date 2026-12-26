@@ -48,12 +48,12 @@ async fn ingest_pageview(
     .map(|ip| ip.to_string())
     .unwrap_or_else(|| "unknown".to_string());
 
-  if !state.ingest_limiter.allow(&ip_str) {
-    return Err(AppError::TooManyRequests);
-  }
-
   if is_ignored_ip(&state, &ip_str).await? {
     return Ok((StatusCode::OK, Json(serde_json::json!({ "id": null }))));
+  }
+
+  if !state.ingest_limiter.allow(&ip_str) {
+    return Err(AppError::TooManyRequests);
   }
 
   let site_id = payload.site_id.as_deref().unwrap_or("default");
@@ -131,12 +131,12 @@ async fn ingest_event(
   let ip_str = extract_client_ip(&headers, peer_ip, &state.config)
     .map(|ip| ip.to_string())
     .unwrap_or_else(|| "unknown".to_string());
-  if !state.ingest_limiter.allow(&ip_str) {
-    return Err(AppError::TooManyRequests);
-  }
-
   if is_ignored_ip(&state, &ip_str).await? {
     return Ok(StatusCode::OK);
+  }
+
+  if !state.ingest_limiter.allow(&ip_str) {
+    return Err(AppError::TooManyRequests);
   }
 
   let site_id = payload.site_id.as_deref().unwrap_or("default");
@@ -186,7 +186,8 @@ async fn pixel(
   let ip_str = client_ip
     .map(|ip| ip.to_string())
     .unwrap_or_else(|| "unknown".to_string());
-  if !state.ingest_limiter.allow(&ip_str) {
+  let ignored = is_ignored_ip(&state, &ip_str).await.unwrap_or(false);
+  if !ignored && !state.ingest_limiter.allow(&ip_str) {
     return Err(AppError::TooManyRequests);
   }
 
@@ -194,10 +195,10 @@ async fn pixel(
     .get(header::USER_AGENT)
     .and_then(|v| v.to_str().ok());
 
-  if let Some(url) = q.u
+  if !ignored
+    && let Some(url) = q.u
     && is_valid_http_url(&url)
     && !is_bot(header_ua.unwrap_or(""))
-    && !is_ignored_ip(&state, &ip_str).await.unwrap_or(false)
   {
     let site_id = q.s.as_deref().unwrap_or("default");
     if site_exists(&state, site_id).await.unwrap_or(false) {
