@@ -20,8 +20,30 @@ use my_analytics::{
 };
 
 fn main() -> anyhow::Result<()> {
+  let args: Vec<String> = std::env::args().collect();
+
+  if let Some(pos) = args.iter().position(|a| a == "--reset-mfa") {
+    let username = args
+      .get(pos + 1)
+      .ok_or_else(|| anyhow::anyhow!("Usage: my-analytics --reset-mfa <username>"))?
+      .clone();
+    let rt = tokio::runtime::Runtime::new()?;
+    return rt.block_on(async move {
+      dotenvy::dotenv().ok();
+      let config = Config::from_env();
+      let db = Database::new(&config.database_url).await?;
+      db.migrate().await?;
+      if my_analytics::mfa::reset_mfa_for_user(&db.pool, &username).await? {
+        println!("MFA has been reset for user '{username}'.");
+      } else {
+        println!("User '{username}' not found.");
+      }
+      Ok(())
+    });
+  }
+
   #[cfg(windows)]
-  if std::env::args().any(|arg| arg == "--service") {
+  if args.iter().any(|arg| arg == "--service") {
     return windows_service::imp::run(|shutdown_rx| {
       let rt = tokio::runtime::Runtime::new().expect("failed to create tokio runtime");
       let _ = rt.block_on(run_server(async move {

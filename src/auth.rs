@@ -16,6 +16,7 @@ use axum_extra::extract::cookie::{Cookie, Key, PrivateCookieJar, SameSite};
 use crate::AppState;
 
 pub const SESSION_COOKIE: &str = "session";
+pub const PENDING_MFA_COOKIE: &str = "mfa_pending";
 
 #[derive(Clone)]
 pub struct CookieKey(pub Key);
@@ -105,6 +106,25 @@ pub fn make_session_cookie(user_id: &str) -> Cookie<'static> {
 pub fn remove_session_cookie() -> Cookie<'static> {
   let mut c = Cookie::build((SESSION_COOKIE, ""))
     .path("/")
+    .http_only(true)
+    .build();
+
+  c.make_removal();
+
+  c
+}
+
+pub fn make_pending_mfa_cookie(user_id: &str) -> Cookie<'static> {
+  Cookie::build((PENDING_MFA_COOKIE, user_id.to_owned()))
+    .path("/login")
+    .http_only(true)
+    .same_site(SameSite::Lax)
+    .build()
+}
+
+pub fn remove_pending_mfa_cookie() -> Cookie<'static> {
+  let mut c = Cookie::build((PENDING_MFA_COOKIE, ""))
+    .path("/login")
     .http_only(true)
     .build();
 

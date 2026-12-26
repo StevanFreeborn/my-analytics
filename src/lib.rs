@@ -3,6 +3,7 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod mfa;
 pub mod models;
 pub mod privacy;
 pub mod routes;
