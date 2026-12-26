@@ -39,6 +39,7 @@ pub async fn test_app_with_state() -> (Router, AppState) {
     geoip_auto_update: false,
     data_retention_days: None,
     ignore_ips: Vec::new(),
+    cookie_secure: false,
   };
 
   setup::seed_admin_user(&db, &config).await.unwrap();

@@ -79,3 +79,115 @@ async fn login_rate_limits_excessive_attempts_per_ip() {
     .unwrap();
   assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn replaying_cookie_after_logout_is_rejected() {
+  let app = common::test_app().await;
+  let cookie = common::login_cookie(&app).await;
+
+  let logout_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/logout")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(logout_res.status(), StatusCode::SEE_OTHER);
+
+  let replay_res = app
+    .oneshot(
+      Request::builder()
+        .uri("/")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(replay_res.status(), StatusCode::SEE_OTHER);
+  assert_eq!(
+    replay_res.headers().get(header::LOCATION).unwrap(),
+    "/login"
+  );
+}
+
+#[tokio::test]
+async fn password_change_invalidates_other_sessions() {
+  let app = common::test_app().await;
+  let cookie_a = common::login_cookie(&app).await;
+  let cookie_b = common::login_cookie(&app).await;
+
+  let change_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/settings/password")
+        .header(header::COOKIE, &cookie_a)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(
+          "current_password=testpass&new_password=newsecret123",
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(change_res.status(), StatusCode::SEE_OTHER);
+
+  // Current session A remains valid
+  let a_res = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri("/")
+        .header(header::COOKIE, &cookie_a)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(a_res.status(), StatusCode::OK);
+
+  // Other session B is invalidated
+  let b_res = app
+    .oneshot(
+      Request::builder()
+        .uri("/")
+        .header(header::COOKIE, &cookie_b)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(b_res.status(), StatusCode::SEE_OTHER);
+  assert_eq!(b_res.headers().get(header::LOCATION).unwrap(), "/login");
+}
+
+#[tokio::test]
+async fn expired_session_is_rejected() {
+  let (app, state) = common::test_app_with_state().await;
+  let cookie = common::login_cookie(&app).await;
+
+  sqlx::query("UPDATE sessions SET expires_at = '2020-01-01T00:00:00+00:00'")
+    .execute(&state.db.pool)
+    .await
+    .unwrap();
+
+  let res = app
+    .oneshot(
+      Request::builder()
+        .uri("/")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::SEE_OTHER);
+  assert_eq!(res.headers().get(header::LOCATION).unwrap(), "/login");
+}
