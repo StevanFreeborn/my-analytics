@@ -155,3 +155,49 @@ async fn analytics_tables_exist_after_migration() {
     assert_eq!(exists, 1, "expected table '{}' to exist", table);
   }
 }
+
+#[tokio::test]
+async fn add_site_rejects_invalid_domain_and_uses_data_confirm() {
+  let app = common::test_app().await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
+
+  let bad = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/sites")
+        .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("domain=x%27)%3Balert(1)%3B(%27"))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+  let page = app
+    .oneshot(
+      Request::builder()
+        .uri("/sites")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(page.status(), StatusCode::OK);
+  let html = String::from_utf8(
+    page
+      .into_body()
+      .collect()
+      .await
+      .unwrap()
+      .to_bytes()
+      .to_vec(),
+  )
+  .unwrap();
+  assert!(!html.contains("onsubmit="));
+  assert!(html.contains("data-confirm="));
+}

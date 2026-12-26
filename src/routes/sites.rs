@@ -63,13 +63,33 @@ pub struct AddSiteForm {
   pub domain: String,
 }
 
+fn is_valid_domain(domain: &str) -> bool {
+  if domain.is_empty() || domain.len() > 253 {
+    return false;
+  }
+  if domain.starts_with('.') || domain.ends_with('.') {
+    return false;
+  }
+  domain.split('.').all(|label| {
+    !label.is_empty()
+      && label.len() <= 63
+      && !label.starts_with('-')
+      && !label.ends_with('-')
+      && label
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+  })
+}
+
 async fn add_site(
   State(state): State<AppState>,
   Form(form): Form<AddSiteForm>,
 ) -> Result<impl IntoResponse, AppError> {
-  let domain = form.domain.trim().to_string();
-  if domain.is_empty() {
-    return Err(AppError::BadRequest("Domain is required".to_string()));
+  let domain = form.domain.trim().to_ascii_lowercase();
+  if !is_valid_domain(&domain) {
+    return Err(AppError::BadRequest(
+      "A valid hostname is required".to_string(),
+    ));
   }
 
   let id = Uuid::new_v4().to_string().replace('-', "");
