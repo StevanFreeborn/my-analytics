@@ -300,3 +300,26 @@ async fn ipv6_current_ip_suggests_slash_64_and_cidr_excludes_subnet() {
     .unwrap();
   assert_eq!(count, 1);
 }
+
+#[tokio::test]
+async fn password_change_requires_at_least_12_characters() {
+  let app = common::test_app().await;
+  let (cookie, csrf) = common::login_with_csrf(&app).await;
+
+  let res = app
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri("/settings/password")
+        .header(header::COOKIE, &cookie)
+        .header("x-csrf-token", &csrf)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(
+          "current_password=testpass&new_password=short11char",
+        ))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+}

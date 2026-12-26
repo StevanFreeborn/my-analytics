@@ -154,9 +154,9 @@ async fn change_password(
   Extension(auth): Extension<AuthUser>,
   Form(form): Form<ChangePasswordForm>,
 ) -> Result<impl IntoResponse, AppError> {
-  if form.new_password.trim().len() < 8 {
+  if form.new_password.chars().count() < 12 {
     return Err(AppError::BadRequest(
-      "New password must be at least 8 characters".to_string(),
+      "New password must be at least 12 characters".to_string(),
     ));
   }
 
