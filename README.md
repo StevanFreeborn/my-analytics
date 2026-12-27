@@ -4,6 +4,8 @@ A self-hosted, privacy-first web analytics platform built with Rust, Axum, HTMX,
 
 No cookies, no third-party tracking scripts, and no raw IP addresses stored on disk.
 
+[![Support my work on Grounds for Support](https://img.shields.io/badge/Support_my_work-Grounds_for_Support-141413?style=for-the-badge)](https://groundsforsupport.stevanfreeborn.com)
+
 [![Watch My Analytics Overview Demo](https://share.stevanfreeborn.com/my-analytics/01-overview.png)](https://share.stevanfreeborn.com/my-analytics/01-overview.mp4)
 
 ## Features
@@ -145,3 +147,7 @@ Run the test suite:
 ```bash
 cargo test
 ```
+
+## Support
+
+My Analytics is free and open source. If you're using it and getting value out of it, you can support my work at [groundsforsupport.stevanfreeborn.com](https://groundsforsupport.stevanfreeborn.com).
